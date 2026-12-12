@@ -77,7 +77,7 @@ impl CachePolicy {
         match self {
             Self::StaleWhileRevalidate { ttl_ms, stale_ms } => {
                 let total = ttl_ms.saturating_add(stale_ms);
-                age_ms <= total && (age_ms > ttl_ms || ttl_ms == 0)
+                stale_ms > 0 && age_ms <= total && (age_ms > ttl_ms || ttl_ms == 0)
             }
             _ => false,
         }

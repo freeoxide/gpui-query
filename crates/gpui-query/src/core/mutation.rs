@@ -107,7 +107,6 @@ impl<V, T, E> MutationResource<V, T, E> {
         self.last_updated_at_ms
     }
 
-    // Read only by the hook loop; core-only builds have no caller.
     #[cfg_attr(not(feature = "hook"), allow(dead_code))]
     pub(crate) fn generation(&self) -> u64 {
         self.generation

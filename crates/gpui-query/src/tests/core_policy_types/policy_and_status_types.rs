@@ -197,6 +197,17 @@ fn cache_policy_swr_zero_ttl_is_stale_at_age_zero() {
 }
 
 #[test]
+fn cache_policy_swr_zero_stale_window_never_serves_stale() {
+    let policy = CachePolicy::StaleWhileRevalidate {
+        ttl_ms: 0,
+        stale_ms: 0,
+    };
+    assert!(!policy.is_stale_but_serveable(0));
+    assert!(!policy.is_stale_but_serveable(1));
+    assert!(policy.is_expired(1));
+}
+
+#[test]
 fn cache_policy_serde_roundtrip() {
     assert_serde_roundtrip(&[
         CachePolicy::NoCache,

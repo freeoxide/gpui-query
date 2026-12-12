@@ -171,7 +171,7 @@ proptest! {
     ) {
         let policy = CachePolicy::StaleWhileRevalidate { ttl_ms, stale_ms };
         let total = ttl_ms.saturating_add(stale_ms);
-        let expected = age_ms <= total && (age_ms > ttl_ms || ttl_ms == 0);
+        let expected = stale_ms > 0 && age_ms <= total && (age_ms > ttl_ms || ttl_ms == 0);
         prop_assert_eq!(policy.is_stale_but_serveable(age_ms), expected);
     }
 

@@ -15,6 +15,7 @@ use crate::hook::read_entity;
 /// `complete_failure()`. Stops once Loading ends; intermediate calls don't notify.
 pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
     weak: &gpui::WeakEntity<MutationResource<V, T, E>>,
+    captured_generation: u64,
     variables: Arc<V>,
     mutator: F,
     retry_policy: &RetryPolicy,
@@ -29,9 +30,6 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
 {
     let needs_data =
         |cb: &MutationCallbacks<T, E>| cb.on_success.is_some() || cb.on_settled.is_some();
-    let captured_generation = weak
-        .upgrade()
-        .and_then(|entity| read_entity(&entity, cx, |r, _| r.generation()));
     let mut attempt: u32 = 0;
 
     loop {
@@ -48,17 +46,17 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
                     return;
                 };
 
-                let data_for_callback = callbacks
-                    .as_ref()
-                    .is_some_and(needs_data)
-                    .then(|| data.clone());
+                let mut data_for_callback: Option<T> = None;
                 let mut wrote = false;
                 let _ = entity.update(cx, |resource, cx| {
-                    if captured_generation != Some(resource.generation()) || !resource.is_loading()
-                    {
+                    if captured_generation != resource.generation() || !resource.is_loading() {
                         return;
                     }
                     wrote = true;
+                    data_for_callback = callbacks
+                        .as_ref()
+                        .is_some_and(needs_data)
+                        .then(|| data.clone());
                     resource.complete_success_at(data, crate::client::current_time_ms());
                     resource.reset_retry_count();
                     cx.notify();
@@ -101,9 +99,7 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
                     };
                     let mut current = false;
                     let _ = entity.update(cx, |resource, _cx| {
-                        if captured_generation != Some(resource.generation())
-                            || !resource.is_loading()
-                        {
+                        if captured_generation != resource.generation() || !resource.is_loading() {
                             return;
                         }
                         current = true;
@@ -127,9 +123,7 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
                     };
                     let mut current = false;
                     let _ = entity.update(cx, |resource, _cx| {
-                        if captured_generation != Some(resource.generation())
-                            || !resource.is_loading()
-                        {
+                        if captured_generation != resource.generation() || !resource.is_loading() {
                             return;
                         }
                         current = true;
@@ -146,7 +140,7 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
                     let mut wrote = false;
                     if let Some(entity) = weak.upgrade() {
                         let _ = entity.update(cx, |resource, cx| {
-                            if captured_generation != Some(resource.generation())
+                            if captured_generation != resource.generation()
                                 || !resource.is_loading()
                             {
                                 return;

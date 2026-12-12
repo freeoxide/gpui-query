@@ -229,23 +229,32 @@ fn begin_and_spawn<V, T, E, C, F, Fut>(
     F: Fn(&V) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<T, E>> + Send + 'static,
 {
-    let began = entity.update(cx, |resource, cx| {
+    let captured_generation = entity.update(cx, |resource, cx| {
         if resource.is_loading() {
-            return false;
+            return None;
         }
         resource.begin((*variables).clone());
         cx.notify();
-        true
+        Some(resource.generation())
     });
-    if !began {
+    let Some(captured_generation) = captured_generation else {
         return;
-    }
+    };
 
     let retry_policy = entity.read_with(cx, |r, _| r.retry_policy().clone());
     let weak = entity.downgrade();
 
     let task: gpui::Task<()> = cx.spawn(async move |_this, cx| {
-        run_mutation_loop(&weak, variables, mutator, &retry_policy, callbacks, cx).await;
+        run_mutation_loop(
+            &weak,
+            captured_generation,
+            variables,
+            mutator,
+            &retry_policy,
+            callbacks,
+            cx,
+        )
+        .await;
     });
     entity.update(cx, |r, _| {
         r.set_current_task(task);
