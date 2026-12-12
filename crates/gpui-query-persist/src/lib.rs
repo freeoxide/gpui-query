@@ -5,7 +5,7 @@
 #![deny(missing_docs)]
 
 use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -14,6 +14,9 @@ use gpui_query::client::{
     PERSIST_VERSION, PersistError, PersistSnapshot, PersistedEntry, Persister,
 };
 use gpui_query::core::CachePolicy;
+
+/// Default maximum cache file size read by [`FilePersister::load`] (64 MiB).
+pub const DEFAULT_MAX_LOAD_BYTES: u64 = 64 * 1024 * 1024;
 
 /// On-disk serialization format for [`FilePersister`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +36,7 @@ pub struct FilePersister {
     path: PathBuf,
     format: PersistFormat,
     write_lock: Mutex<()>,
+    max_load_bytes: u64,
 }
 
 impl FilePersister {
@@ -42,6 +46,7 @@ impl FilePersister {
             path: path.into(),
             format,
             write_lock: Mutex::new(()),
+            max_load_bytes: DEFAULT_MAX_LOAD_BYTES,
         }
     }
 
@@ -55,13 +60,37 @@ impl FilePersister {
         Self::new(path, PersistFormat::Bincode)
     }
 
-    /// JSON persister at `<cache_dir>/<app_name>/gpui-query-cache.json`; [`PersistError::BadPath`]
-    /// when the OS reports no cache dir. `app_name` is joined as-is, so treat it as trusted.
+    /// Sets the maximum cache file size read during load. `0` allows only
+    /// empty files. `u64::MAX` removes the practical bound.
+    pub fn with_max_load_bytes(mut self, max_bytes: u64) -> Self {
+        self.max_load_bytes = max_bytes;
+        self
+    }
+
+    /// JSON persister at `<cache_dir>/<app_name>/gpui-query-cache.json`.
+    ///
+    /// Cache dirs are per OS: Linux `$XDG_CACHE_HOME` or `~/.cache`, macOS
+    /// `~/Library/Caches`, and Windows `%LOCALAPPDATA%`, a per-machine
+    /// disposable cache that does not roam. For roaming data, construct
+    /// [`FilePersister::json`] with a path under `dirs::config_dir()` or
+    /// `dirs::data_dir()`.
+    ///
+    /// `app_name` must be a single normal path component. Invalid names and
+    /// a missing OS cache dir return [`PersistError::BadPath`].
     pub fn in_cache_dir(app_name: impl AsRef<str>) -> Result<Self, PersistError> {
         let app_name = app_name.as_ref();
-        let dir = dirs::cache_dir().ok_or_else(|| {
-            PersistError::BadPath(format!("no OS cache dir available for app {app_name:?}"))
-        })?;
+        let path = Path::new(app_name);
+        let mut components = path.components();
+        let is_valid = !app_name.is_empty()
+            && !app_name.contains(['/', '\\', '\0'])
+            && !path.is_absolute()
+            && matches!(components.next(), Some(std::path::Component::Normal(_)))
+            && components.next().is_none();
+        if !is_valid {
+            return Err(PersistError::BadPath("invalid app name".to_string()));
+        }
+        let dir = dirs::cache_dir()
+            .ok_or_else(|| PersistError::BadPath("no OS cache dir available".to_string()))?;
         Ok(Self::json(dir.join(app_name).join("gpui-query-cache.json")))
     }
 
@@ -77,7 +106,7 @@ impl FilePersister {
             .map_err(|_| PersistError::Permission("write lock poisoned".to_string()))?;
 
         let parent = effective_parent(&self.path);
-        fs::create_dir_all(parent)?;
+        create_parent_dir(parent)?;
 
         let bytes: Vec<u8> = match self.format {
             PersistFormat::Json => serde_json::to_vec(snapshot)?,
@@ -124,7 +153,7 @@ impl FilePersister {
 
     // Lock-free: the atomic rename means a concurrent save only swaps in a complete file.
     fn read_tolerant(&self) -> Result<PersistSnapshot, PersistError> {
-        let mut file = match File::open(&self.path) {
+        let file = match File::open(&self.path) {
             Ok(f) => f,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(PersistSnapshot::new());
@@ -133,7 +162,14 @@ impl FilePersister {
         };
 
         let mut buf = Vec::new();
-        file.read_to_end(&mut buf)?;
+        file.take(self.max_load_bytes.saturating_add(1))
+            .read_to_end(&mut buf)?;
+        if buf.len() as u64 > self.max_load_bytes {
+            return Err(PersistError::Deserialize(format!(
+                "cache file exceeds {} byte limit",
+                self.max_load_bytes
+            )));
+        }
 
         let (label, parsed): (&str, Result<PersistSnapshot, String>) = match self.format {
             PersistFormat::Json => (
@@ -284,6 +320,20 @@ fn fsync_parent(parent: &Path) {
             eprintln!("FilePersister: could not open parent dir for fsync: {e}");
         }
     }
+}
+
+#[cfg(unix)]
+fn create_parent_dir(parent: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(parent)
+}
+
+#[cfg(not(unix))]
+fn create_parent_dir(parent: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(parent)
 }
 
 // A bare filename has `parent() == Some("")`, which `open`/`create_dir_all` reject or skip.
