@@ -96,10 +96,7 @@ impl<T: 'static, E: 'static> BucketResource for QueryResource<T, E> {
         self.reset();
     }
     fn resource_cancel_inflight(&mut self) {
-        if let Some(signal) = self.signal() {
-            signal.cancel();
-        }
-        self.mark_ignored_result();
+        self.cancel_inflight();
     }
 }
 
@@ -152,10 +149,7 @@ impl<T: 'static, E: 'static> BucketResource for InfiniteQueryResource<T, E> {
         self.reset();
     }
     fn resource_cancel_inflight(&mut self) {
-        if let Some(signal) = self.signal() {
-            signal.cancel();
-        }
-        self.mark_ignored_result();
+        self.cancel_inflight();
     }
 }
 
@@ -399,12 +393,20 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
     }
 
     pub(crate) fn reset_matching(&mut self, filter: &QueryKeyFilter, cx: &mut App) {
+        let mut reset_any = false;
         self.for_each_matching_entry(filter, cx, |entity, cx| {
+            reset_any = true;
             entity.update(cx, |resource, cx| {
                 resource.resource_reset();
                 cx.notify();
             });
         });
+        #[cfg(feature = "persist")]
+        if reset_any {
+            cx.default_global::<crate::client::CacheMutation>();
+        }
+        #[cfg(not(feature = "persist"))]
+        let _ = reset_any;
         self.touch_matching(filter);
     }
 
@@ -424,7 +426,10 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
     pub(crate) fn cancel_matching(&mut self, filter: &QueryKeyFilter, cx: &mut App) {
         self.for_each_matching_entry(filter, cx, |entity, cx| {
             if entity.read_with(cx, |r, _| r.resource_is_loading()) {
-                entity.update(cx, |resource, _| resource.resource_cancel_inflight());
+                entity.update(cx, |resource, cx| {
+                    resource.resource_cancel_inflight();
+                    cx.notify();
+                });
             }
         });
     }

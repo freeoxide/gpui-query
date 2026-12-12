@@ -82,6 +82,16 @@ pub(super) async fn run_fetch_page_with_id<T, E, F, Fut>(
                 return;
             }
             Err(error) => {
+                let (cancelled, still_current) = read_entity(&e, cx, |r, _| {
+                    (
+                        r.signal().map(|s| s.is_cancelled()).unwrap_or(false),
+                        r.is_current_request(request_id),
+                    )
+                })
+                .unwrap_or((true, false));
+                if cancelled || !still_current {
+                    return;
+                }
                 if retry_policy.should_retry(attempt) {
                     let delay_ms = retry_policy.delay_for_attempt(attempt);
                     attempt += 1;

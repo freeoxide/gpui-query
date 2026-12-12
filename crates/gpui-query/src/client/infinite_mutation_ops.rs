@@ -144,9 +144,8 @@ impl QueryClient {
         self.for_each_query_bucket_mut(|b| b.remove_matching(filter));
     }
 
-    /// Cancels matching in-flight requests with a
-    /// [`QueryError::cancelled`](crate::core::QueryError::cancelled) error;
-    /// TanStack `queryClient.cancelQueries()`.
+    /// Cancels matching in-flight requests; TanStack `queryClient.cancelQueries()`.
+    /// Regular queries move to `Cancelled` with data retained and no error recorded, while infinite queries clear their fetching direction and return to `Success` if pages exist or `Idle` otherwise. Late completions are ignored.
     pub fn cancel_queries(&mut self, filter: &QueryKeyFilter, cx: &mut App) {
         self.for_each_query_bucket_mut(|b| b.cancel_matching(filter, cx));
     }

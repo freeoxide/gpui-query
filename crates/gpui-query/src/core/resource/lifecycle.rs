@@ -155,6 +155,20 @@ impl<T, E> QueryResource<T, E> {
         true
     }
 
+    /// No error value is recorded and current data is retained.
+    pub fn cancel_inflight(&mut self) -> bool {
+        if self.active_request_id.is_none() {
+            return false;
+        }
+        self.active_request_id = None;
+        self.status = QueryStatus::Cancelled;
+        if let Some(signal) = self.signal.take() {
+            signal.cancel();
+        }
+        self.cancelled_count = self.cancelled_count.saturating_add(1);
+        true
+    }
+
     pub fn mark_ignored_result(&mut self) {
         self.ignored_results = self.ignored_results.saturating_add(1);
     }

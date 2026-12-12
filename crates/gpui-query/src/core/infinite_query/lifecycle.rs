@@ -129,6 +129,26 @@ impl<T, E> InfiniteQueryResource<T, E> {
         }
     }
 
+    /// Loaded pages stay valid: status returns to `Success`, or `Idle` when no page has loaded.
+    pub fn cancel_inflight(&mut self) -> bool {
+        if self.active_request_id.is_none() {
+            return false;
+        }
+        self.active_request_id = None;
+        self.fetching_direction = None;
+        if let Some(signal) = self.signal.take() {
+            signal.cancel();
+        }
+        self.started_at = None;
+        self.cancelled_count = self.cancelled_count.saturating_add(1);
+        self.status = if self.pages.is_empty() {
+            QueryStatus::Idle
+        } else {
+            QueryStatus::Success
+        };
+        true
+    }
+
     /// Pages evicted by the `max_pages` bound are dropped here;
     /// `append_page`/`prepend_page` are the variants that return them.
     pub fn complete_success_with_guard(

@@ -218,7 +218,7 @@ impl QueryClient {
             cx,
         );
 
-        let (request_id, signal) = entity.update(cx, |resource, _| {
+        let (request_id, signal) = entity.update(cx, |resource, cx| {
             match resource.begin_request_with_id(
                 Some(request_id),
                 now_ms,
@@ -229,6 +229,7 @@ impl QueryClient {
                 crate::core::QueryBeginResult::Started { .. } => {
                     let rid = resource.active_request_id()?;
                     let signal = resource.signal().cloned()?;
+                    cx.notify();
                     Some((rid, signal))
                 }
                 _ => None,
@@ -262,7 +263,7 @@ impl QueryClient {
             self.resource_with_request_id::<T, E>(key, cache_policy, request_policy, cx);
 
         // Only Started and StaleCacheHit mean a fetch is actually wanted.
-        let (request_id, signal) = entity.update(cx, |resource, _| {
+        let (request_id, signal) = entity.update(cx, |resource, cx| {
             let active_before = resource.active_request_id();
             match resource.begin_request_with_id(
                 Some(request_id),
@@ -280,6 +281,7 @@ impl QueryClient {
                 | crate::core::QueryBeginResult::StaleCacheHit { .. } => {
                     let rid = resource.active_request_id()?;
                     let signal = resource.signal().cloned()?;
+                    cx.notify();
                     Some((rid, signal))
                 }
                 _ => None,

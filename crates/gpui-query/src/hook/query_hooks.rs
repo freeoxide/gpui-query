@@ -340,6 +340,8 @@ pub fn fetch_query_with_signal<T, E, C, F, Fut>(
                     }
                 }
                 cx.notify();
+                #[cfg(feature = "persist")]
+                cx.default_global::<crate::client::CacheMutation>();
             }
         });
     })
