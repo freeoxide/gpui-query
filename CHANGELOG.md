@@ -14,14 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gpui-query-persist`: a 64 MiB default load cap (`DEFAULT_MAX_LOAD_BYTES`, adjustable with `with_max_load_bytes`, where `0` allows empty files only and `u64::MAX` removes the practical bound). Corrupt payloads fall back to an empty snapshot, while oversize files return `Err(PersistError::Deserialize)` loudly.
 - `QueryResource::cancel_inflight` and `InfiniteQueryResource::cancel_inflight` cancel the active request without an error value, which the type-erased buckets need for `cancel_queries`.
 - `MutationResource::complete_success_at`, `complete_failure_at`, and `cancel_at` take the completion time from the caller. The existing methods delegate to them, and `core` reads the wall clock only off `wasm32`, where that read panics.
-- `QueryResource::hydrate_cached` primes data together with its stored timestamp and cache policy.
 - `gpui-query-http`: `HttpError::NotModifiedWithoutValidator`, returned when a `304` answers a request that carried no validator.
 
 ### Changed
 
 - CI now runs a per-feature clippy matrix (`core`, `client`, `hook`, `all-features`) plus `cargo fmt --all -- --check`, and every cargo workflow pins transitive deps through the shared `.github/scripts/pin-deps.sh` script so a fresh lockfile stays resolvable, legacy publish included.
 - Reserved API doc corrections align Rust docs, README, Starlight pages, and skills with actual behavior; vestigial web `VersionSwitcher` and `LANDING_PREVIEWS_ENABLED` preview plumbing plus stale `.claude/` scripts and `crates/crates-og.zip` are removed.
-- `QueryClient::cancel_queries` is terminal: the active request id clears, observers are notified, a query becomes `Cancelled` and keeps its data, and an infinite query returns to `Success` with its pages, or to `Idle` with none. Its docs no longer promise a `QueryError::cancelled` error that was never built.
+- `QueryClient::cancel_queries` is terminal: the active request id clears, observers are notified, a query becomes `Cancelled` and keeps its data in memory (persistence and policy-based GC retention still apply to `Success` entries only), and an infinite query returns to `Success` with its pages, or to `Idle` with none. Its docs no longer promise a `QueryError::cancelled` error that was never built.
 - Hydration primes entries as `Success` with their stored `cached_at`, `cache_policy`, and `meta`. It skips a resource that is loading or already holds data, schedules no save, and stops at the first deserializer that decodes an entry.
 - `CachePolicy::StaleWhileRevalidate` with `ttl_ms: 0` is stale at every age and serves while revalidating, a zero `stale_ms` never serves stale, and a policy with both windows zero is always expired.
 - `MutationBucket` keys entries by `EntityId`, so re-registering a mutation costs O(1) and a reset mutation ranks by its real state.
@@ -36,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `persist_with` advances its flushed state only after a successful save, rolls back on failure, and retries with capped backoff. A poisoned flush-state mutex no longer silences the driver, and a `max_age` over `u64::MAX` milliseconds saturates instead of truncating.
 - A failed refetch that keeps its data no longer passes as a fresh cache hit until the TTL runs out.
 - After `cancel_queries`, fetch tasks stop retrying and ignore late results, and infinite queries no longer stay in `Loading`.
-- A late mutation result no longer overwrites a mutation that was cancelled, reset, or started again, and a cancelled mutation no longer sleeps out its retry delay.
+- A late mutation result no longer overwrites a mutation that was cancelled, reset, or started again, and a mutation that is already cancelled when a retryable error arrives returns without waiting out its backoff.
 - `CachePolicy::total_valid_ms` no longer trips a `debug_assert!` on `max-age=0` policies during GC.
 - `Fetched::with_meta` without a `QueryClient` global no longer panics, `fetch_query`, the infinite page helpers, and the prepare APIs notify observers when a fetch starts, and `fetch_query_with_signal` and `reset_queries` schedule a persist flush.
 - Stale `loading` mirrors no longer block bucket eviction, and the opportunistic GC sweep runs before get-or-create, so a returned entity is never dropped from its bucket in the same call.
