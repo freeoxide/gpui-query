@@ -29,8 +29,10 @@ pub enum PersistFormat {
 
 /// Atomic, durable [`Persister`]: each save writes a sibling `O_EXCL` temp file, fsyncs it,
 /// renames it over the target, then fsyncs the parent directory, so a crash never leaves a
-/// truncated file. Owner-only (`0o600` on Unix). A missing or corrupt file loads as empty; a
-/// version mismatch returns [`PersistError::VersionMismatch`]; Windows `ERROR_ACCESS_DENIED`
+/// truncated file. Owner-only (`0o600` on Unix). A missing or corrupt file loads as an empty
+/// snapshot, while an oversize file over the load cap returns
+/// [`PersistError::Deserialize`] instead of loading empty; a version mismatch returns
+/// [`PersistError::VersionMismatch`]; Windows `ERROR_ACCESS_DENIED`
 /// (antivirus, concurrent reader) maps to retryable [`PersistError::Permission`].
 pub struct FilePersister {
     path: PathBuf,
@@ -61,7 +63,9 @@ impl FilePersister {
     }
 
     /// Sets the maximum cache file size read during load. `0` allows only
-    /// empty files. `u64::MAX` removes the practical bound.
+    /// empty files. `u64::MAX` removes the practical bound. A file over the cap
+    /// fails the load with [`PersistError::Deserialize`]; corrupt files within
+    /// the cap load as an empty snapshot.
     pub fn with_max_load_bytes(mut self, max_bytes: u64) -> Self {
         self.max_load_bytes = max_bytes;
         self
@@ -75,14 +79,19 @@ impl FilePersister {
     /// [`FilePersister::json`] with a path under `dirs::config_dir()` or
     /// `dirs::data_dir()`.
     ///
-    /// `app_name` must be a single normal path component. Invalid names and
-    /// a missing OS cache dir return [`PersistError::BadPath`].
+    /// `app_name` must be a single normal path component, with no trailing
+    /// dot or space and no Windows reserved device name (`CON`, `NUL`,
+    /// `COM1`). Invalid names and a missing OS cache dir return
+    /// [`PersistError::BadPath`].
     pub fn in_cache_dir(app_name: impl AsRef<str>) -> Result<Self, PersistError> {
         let app_name = app_name.as_ref();
         let path = Path::new(app_name);
         let mut components = path.components();
         let is_valid = !app_name.is_empty()
             && !app_name.contains(['/', '\\', '\0'])
+            && !app_name.ends_with('.')
+            && !app_name.ends_with(' ')
+            && !is_reserved_device_name(app_name)
             && !path.is_absolute()
             && matches!(components.next(), Some(std::path::Component::Normal(_)))
             && components.next().is_none();
@@ -182,8 +191,9 @@ impl FilePersister {
             Ok(s) => s,
             Err(detail) => {
                 eprintln!(
-                    "FilePersister: corrupt {label} cache at {}: {detail}; treating as empty",
-                    self.path.display()
+                    "FilePersister: corrupt {label} cache at {}: {}; treating as empty",
+                    gpui_query::sanitize_persist_text(&self.path.display().to_string()),
+                    gpui_query::sanitize_persist_text(&detail)
                 );
                 return Ok(PersistSnapshot::new());
             }
@@ -334,6 +344,21 @@ fn create_parent_dir(parent: &Path) -> std::io::Result<()> {
 #[cfg(not(unix))]
 fn create_parent_dir(parent: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(parent)
+}
+
+fn is_reserved_device_name(app_name: &str) -> bool {
+    let stem = app_name.split('.').next().unwrap_or(app_name);
+    let upper = stem.to_ascii_uppercase();
+    if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    let Some(rest) = upper
+        .strip_prefix("COM")
+        .or_else(|| upper.strip_prefix("LPT"))
+    else {
+        return false;
+    };
+    matches!(rest, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9")
 }
 
 // A bare filename has `parent() == Some("")`, which `open`/`create_dir_all` reject or skip.

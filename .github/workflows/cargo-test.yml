@@ -45,26 +45,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libx11-xcb-dev libxkbcommon-x11-dev
 
       # xattr 0.2.3 (via gpui -> zed-async-tar) references libc::ENOATTR,
-      # removed on Linux in libc 0.2.190; the chain below keeps a fresh
-      # lockfile resolvable under that version.
+      # removed in libc 0.2.190; the script keeps a fresh lockfile resolvable.
       - name: Pin dependencies below the libc ENOATTR removal
-        run: |
-          cargo update -p ahash --precise 0.8.12
-          cargo update -p uuid --precise 1.11.0
-          cargo update -p proptest --precise 1.6.0
-          cargo update -p tempfile --precise 3.20.0
-          cargo update -p const-random --precise 0.1.17
-          cargo update -p const-random-macro --precise 0.1.16
-          cargo update -p hyper-util --precise 0.1.14
-          cargo update -p quinn --precise 0.11.6
-          cargo update -p quinn-proto --precise 0.11.9
-          cargo update -p reqwest --precise 0.12.24
-          cargo update -p tokio-util --precise 0.7.13
-          cargo update -p tokio --precise 1.47.1
-          cargo update -p socket2@0.6 --precise 0.6.3
-          cargo update -p mio --precise 1.0.3
-          cargo update -p jobserver --precise 0.1.33
-          cargo update -p libc --precise 0.2.189
+        run: .github/scripts/pin-deps.sh
 
       # No `workspaces` override: the repo root is the workspace root, so the
       # default "." already caches the workspace target dir (same rationale
@@ -85,26 +68,9 @@ jobs:
           components: clippy, rustfmt
 
       # xattr 0.2.3 (via gpui -> zed-async-tar) references libc::ENOATTR,
-      # removed on Linux in libc 0.2.190; the chain below keeps a fresh
-      # lockfile resolvable under that version.
+      # removed in libc 0.2.190; the script keeps a fresh lockfile resolvable.
       - name: Pin dependencies below the libc ENOATTR removal
-        run: |
-          cargo update -p ahash --precise 0.8.12
-          cargo update -p uuid --precise 1.11.0
-          cargo update -p proptest --precise 1.6.0
-          cargo update -p tempfile --precise 3.20.0
-          cargo update -p const-random --precise 0.1.17
-          cargo update -p const-random-macro --precise 0.1.16
-          cargo update -p hyper-util --precise 0.1.14
-          cargo update -p quinn --precise 0.11.6
-          cargo update -p quinn-proto --precise 0.11.9
-          cargo update -p reqwest --precise 0.12.24
-          cargo update -p tokio-util --precise 0.7.13
-          cargo update -p tokio --precise 1.47.1
-          cargo update -p socket2@0.6 --precise 0.6.3
-          cargo update -p mio --precise 1.0.3
-          cargo update -p jobserver --precise 0.1.33
-          cargo update -p libc --precise 0.2.189
+        run: .github/scripts/pin-deps.sh
 
       # No apt step and no `workspaces` override, matching wasm-check.yml:
       # only test executables link against X11/XCB, and neither a release

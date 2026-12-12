@@ -142,6 +142,27 @@ fn sanitized_redacts_bearer_separated_by_ideographic_space() {
 }
 
 #[test]
+fn sanitized_redacts_bearer_separated_by_nul() {
+    let clean = QueryError::response("bearer\u{0}secret").sanitized();
+    assert!(!clean.message().contains("secret"));
+    assert!(clean.message().contains("[REDACTED_TOKEN]"));
+}
+
+#[test]
+fn sanitized_redacts_bearer_separated_by_zero_width_space() {
+    let clean = QueryError::response("bearer\u{200b}secret").sanitized();
+    assert!(!clean.message().contains("secret"));
+    assert!(clean.message().contains("[REDACTED_TOKEN]"));
+}
+
+#[test]
+fn sanitized_redacts_bearer_separated_by_word_joiner() {
+    let clean = QueryError::response("bearer\u{2060}secret").sanitized();
+    assert!(!clean.message().contains("secret"));
+    assert!(clean.message().contains("[REDACTED_TOKEN]"));
+}
+
+#[test]
 fn sanitized_redacts_token_separated_by_vertical_tab_before_equals() {
     let clean = QueryError::response("token\u{000b}=secret").sanitized();
     assert!(!clean.message().contains("secret"));
@@ -185,6 +206,8 @@ fn sanitized_leaves_malformed_hyphenated_tld_emails_untouched() {
         "a@b.c--",
         "a@b.xn--",
         "pkg@1.2-10",
+        "pkg@1.2.3-beta",
+        "foo@2.0.0-rc1",
         "art@v1.2-x",
         "user@2x.",
     ] {

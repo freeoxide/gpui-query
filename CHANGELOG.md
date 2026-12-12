@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Lease-free hydration: `load_persisted` loads and version-checks a snapshot without borrowing the client or app, and `hydrate_with_snapshot` applies it synchronously. `sanitize_persist_text` gives custom persisters the shared redactor for log text.
+- `gpui-query-http`: LRU eviction with `with_max_entries`, a body size cap with `with_max_body_bytes`, and RFC 9111 `Vary` support through `fetch_with_headers`, `HttpBackend::fetch_with_headers`, `forwards_request_headers`, and conditional header stripping in `ReqwestBackend`.
+- `gpui-query-persist`: a 64 MiB default load cap (`DEFAULT_MAX_LOAD_BYTES`, adjustable with `with_max_load_bytes`). Corrupt payloads fall back to an empty snapshot, while oversize files return `Err(PersistError::Deserialize)` loudly.
+
+### Changed
+
+- CI now runs a per-feature clippy matrix (`core`, `client`, `hook`, `all-features`) plus `cargo fmt --all -- --check`, and every cargo workflow pins transitive deps through the shared `.github/scripts/pin-deps.sh` script so a fresh lockfile stays resolvable, legacy publish included.
+- Reserved API doc corrections land where the docs described behavior the code did not have, the web `VersionSwitcher` is wired to the published versions, and dead artifact cleanup removes unused web artifacts.
+
+### Fixed
+
+- Secret redaction catches token separators beyond ASCII whitespace, including control and zero-width characters, and hyphenated or punycode TLDs redact while semver coordinates such as `pkg@1.2.3-beta` and `foo@2.0.0-rc1` stay untouched.
+- `MutationBucket` and `ResourceBucket` drain overshoot back to the entry cap after all-loading bursts settle, and `MutationBucket` dedup refreshes the eviction rank when an entry is re-registered.
+- `gpui-query-http` storage now runs under one lock, fixing a `store_fresh` race between concurrent stores.
+- `QueryOptions::refetch_on_mount` is wired through, `use_query_unsignalled_opts` keeps its retry policy, and `use_infinite_query` gains `.unbounded_pages()` with conditional notify instead of waking on every page. The no-`QueryClient` debug fallback is unified, and `current_time_ms` is deduplicated into one implementation.
+- `gpui-query-persist` creates newly created parent directories with mode `0o700` on Unix, validates `in_cache_dir` app names against trailing dots and spaces and Windows reserved device names, and sanitizes the corrupt-cache log line so paths and parser detail cannot leak secrets.
+
 ## [0.3.1] - 2026-10-23
 
 > A docs-only release. The README examples stop relying on rustdoc hidden lines, so the Quick start on crates.io reads as plain Rust instead of a wall of `#` prefixes.
