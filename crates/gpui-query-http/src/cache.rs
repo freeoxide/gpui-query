@@ -241,6 +241,7 @@ impl<B: HttpBackend> HttpCache<B> {
         let conditionals = Conditionals::from_meta(selected.as_ref().map(|s| &s.meta));
         let sent_no_validator =
             conditionals.if_none_match.is_none() && conditionals.if_modified_since.is_none();
+        let request_time = SystemTime::now();
         let resp = self
             .backend
             .fetch_with_headers(url, conditionals, request_headers)
@@ -248,6 +249,7 @@ impl<B: HttpBackend> HttpCache<B> {
             .map_err(|e| HttpError::Backend {
                 source: Box::new(e),
             })?;
+        let response_time = SystemTime::now();
 
         if resp.status == 304 {
             let Some(selected_variant) = selected else {
@@ -268,7 +270,12 @@ impl<B: HttpBackend> HttpCache<B> {
                 remove_selected(&mut inner, url, &selected_variant);
                 return Ok((selected_variant.body.clone(), CachePolicy::NoCache, None));
             }
-            let new_meta = match refresh_outcome(&resp.headers, &selected_variant.meta) {
+            let new_meta = match refresh_outcome(
+                &resp.headers,
+                &selected_variant.meta,
+                request_time,
+                response_time,
+            ) {
                 RefreshOutcome::Forbidding => {
                     let mut inner = self.inner.lock().map_err(|_| HttpError::Poisoned)?;
                     remove_selected(&mut inner, url, &selected_variant);
@@ -349,7 +356,14 @@ impl<B: HttpBackend> HttpCache<B> {
         }
 
         if resp.status == 200 {
-            return self.store_fresh(url, request_headers, resp, selected.as_ref());
+            return self.store_fresh(
+                url,
+                request_headers,
+                resp,
+                selected.as_ref(),
+                request_time,
+                response_time,
+            );
         }
 
         Ok((resp.body, CachePolicy::NoCache, None))
@@ -361,6 +375,8 @@ impl<B: HttpBackend> HttpCache<B> {
         request_headers: &HeaderMap,
         resp: BackendResponse,
         selected: Option<&SelectedVariant>,
+        request_time: SystemTime,
+        response_time: SystemTime,
     ) -> Result<(Bytes, CachePolicy, Option<CacheMeta>), HttpError> {
         let BackendResponse { headers, body, .. } = resp;
         let vary_fields = match parse_vary(&headers) {
@@ -408,7 +424,10 @@ impl<B: HttpBackend> HttpCache<B> {
         let meta = CacheMeta {
             etag: header_str(&headers, "etag"),
             last_modified: header_str(&headers, "last-modified"),
-            stored_at: SystemTime::now(),
+            stored_at: backdated_stored_at(
+                response_time,
+                current_age(&headers, request_time, response_time),
+            ),
             fresh_for: fresh_for_from_policy(policy),
             stale_for: stale_for_from_policy(policy),
         };
@@ -500,6 +519,47 @@ fn policy_from_meta(meta: &CacheMeta) -> CachePolicy {
     }
 }
 
+fn age_value(headers: &HeaderMap) -> Duration {
+    let Some(value) = headers.get(http::header::AGE) else {
+        return Duration::ZERO;
+    };
+    let Ok(raw) = value.to_str() else {
+        return Duration::ZERO;
+    };
+    let raw = raw.trim();
+    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return Duration::ZERO;
+    }
+    match raw.parse::<u128>() {
+        Ok(n) => Duration::from_secs(n.min(u64::MAX as u128) as u64),
+        Err(_) => Duration::from_secs(u64::MAX),
+    }
+}
+
+fn current_age(
+    headers: &HeaderMap,
+    request_time: SystemTime,
+    response_time: SystemTime,
+) -> Duration {
+    let response_delay = response_time
+        .duration_since(request_time)
+        .unwrap_or(Duration::ZERO);
+    let apparent_age = headers
+        .get(http::header::DATE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| httpdate::parse_http_date(value).ok())
+        .map_or(Duration::ZERO, |date| {
+            response_time.duration_since(date).unwrap_or(Duration::ZERO)
+        });
+    apparent_age.max(age_value(headers).saturating_add(response_delay))
+}
+
+fn backdated_stored_at(response_time: SystemTime, age: Duration) -> SystemTime {
+    response_time
+        .checked_sub(age)
+        .unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
 enum RefreshOutcome {
     Refresh(CacheMeta),
     Forbidding,
@@ -508,7 +568,12 @@ enum RefreshOutcome {
 
 // RFC 9111 §4.3.4: a `304` updates stored fields and restarts freshness. A
 // malformed `Cache-Control` gates the refresh; `no-store`/`no-cache` forbid reuse.
-fn refresh_outcome(headers: &HeaderMap, old: &CacheMeta) -> RefreshOutcome {
+fn refresh_outcome(
+    headers: &HeaderMap,
+    old: &CacheMeta,
+    request_time: SystemTime,
+    response_time: SystemTime,
+) -> RefreshOutcome {
     let policy = if headers.contains_key(http::header::CACHE_CONTROL) {
         if crate::cache_control_forbids_reuse(headers) {
             return RefreshOutcome::Forbidding;
@@ -524,7 +589,10 @@ fn refresh_outcome(headers: &HeaderMap, old: &CacheMeta) -> RefreshOutcome {
     RefreshOutcome::Refresh(CacheMeta {
         etag: header_str(headers, "etag").or_else(|| old.etag.clone()),
         last_modified: header_str(headers, "last-modified").or_else(|| old.last_modified.clone()),
-        stored_at: SystemTime::now(),
+        stored_at: backdated_stored_at(
+            response_time,
+            current_age(headers, request_time, response_time),
+        ),
         fresh_for: policy.map_or(old.fresh_for, fresh_for_from_policy),
         stale_for: policy.map_or(old.stale_for, stale_for_from_policy),
     })
@@ -2882,5 +2950,191 @@ mod tests {
         assert_eq!(cache.backend.count(c), 1);
         cache.fetch(a).await.unwrap();
         assert_eq!(cache.backend.count(a), 2);
+    }
+
+    fn resp_200_dated(
+        body: &str,
+        cache_control: &str,
+        etag: &str,
+        date: Option<SystemTime>,
+        age: Option<&str>,
+    ) -> BackendResponse {
+        let mut resp = resp_200_with_etag(body, cache_control, etag);
+        if let Some(date) = date {
+            let value = httpdate::fmt_http_date(date);
+            resp.headers
+                .insert(http::header::DATE, value.parse().unwrap());
+        }
+        if let Some(age) = age {
+            resp.headers.insert(http::header::AGE, age.parse().unwrap());
+        }
+        resp
+    }
+
+    #[tokio::test]
+    async fn date_and_age_backdate_stored_at() {
+        let start = SystemTime::now();
+        let backend = MockBackend::new(vec![Ok(resp_200_dated(
+            "payload",
+            "max-age=3600",
+            "\"v1\"",
+            Some(start - Duration::from_secs(3500)),
+            Some("3500"),
+        ))]);
+        let cache = HttpCache::new(backend);
+        let (_, policy, meta) = cache.fetch("https://example.test/dated-age").await.unwrap();
+        assert_eq!(policy, CachePolicy::Ttl { ttl_ms: 3_600_000 });
+        let meta = meta.unwrap();
+        assert_eq!(meta.fresh_for, Duration::from_secs(3600));
+        let expiry = meta.stored_at + meta.fresh_for;
+        assert!(
+            expiry >= start + Duration::from_secs(10) && expiry <= start + Duration::from_secs(300),
+            "expiry {expiry:?} should be about 100s after {start:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn age_alone_backdates_stored_at() {
+        let start = SystemTime::now();
+        let backend = MockBackend::new(vec![Ok(resp_200_dated(
+            "payload",
+            "max-age=3600",
+            "\"v1\"",
+            None,
+            Some("3500"),
+        ))]);
+        let cache = HttpCache::new(backend);
+        let (_, _, meta) = cache.fetch("https://example.test/age-alone").await.unwrap();
+        let meta = meta.unwrap();
+        let expiry = meta.stored_at + meta.fresh_for;
+        assert!(
+            expiry >= start + Duration::from_secs(10) && expiry <= start + Duration::from_secs(300),
+            "expiry {expiry:?} should be about 100s after {start:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn invalid_age_is_ignored_but_date_applies() {
+        for age in ["-5", "abc", ""] {
+            let start = SystemTime::now();
+            let backend = MockBackend::new(vec![Ok(resp_200_dated(
+                "payload",
+                "max-age=3600",
+                "\"v1\"",
+                Some(start - Duration::from_secs(3500)),
+                Some(age),
+            ))]);
+            let cache = HttpCache::new(backend);
+            let (_, _, meta) = cache
+                .fetch("https://example.test/invalid-age")
+                .await
+                .unwrap();
+            let meta = meta.unwrap();
+            let expiry = meta.stored_at + meta.fresh_for;
+            assert!(
+                expiry >= start + Duration::from_secs(10)
+                    && expiry <= start + Duration::from_secs(300),
+                "age {age:?} expiry {expiry:?} should be about 100s after {start:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn not_modified_with_age_refreshes_with_reduced_lifetime() {
+        let start = SystemTime::now();
+        let mut resp_304 = resp_304(Some("max-age=3600"), None);
+        resp_304
+            .headers
+            .insert(http::header::AGE, "3500".parse().unwrap());
+        let backend = MockBackend::new(vec![Ok(resp_304)]);
+        let cache = HttpCache::new(backend);
+        let url = "https://example.test/age-304";
+        seed_entry(
+            &cache,
+            url,
+            b"cached",
+            Duration::from_secs(3600),
+            start - Duration::from_secs(7200),
+        );
+        let (body, policy, meta) = cache.fetch(url).await.unwrap();
+        assert_eq!(body, Bytes::from_static(b"cached"));
+        assert_eq!(policy, CachePolicy::Ttl { ttl_ms: 3_600_000 });
+        let meta = meta.unwrap();
+        assert_eq!(meta.fresh_for, Duration::from_secs(3600));
+        let expiry = meta.stored_at + meta.fresh_for;
+        assert!(
+            expiry >= start + Duration::from_secs(10) && expiry <= start + Duration::from_secs(300),
+            "expiry {expiry:?} should be about 100s after {start:?}"
+        );
+        let (body, _, _) = cache.fetch(url).await.unwrap();
+        assert_eq!(body, Bytes::from_static(b"cached"));
+        assert_eq!(cache.backend.calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn age_above_max_age_stores_stale_entry_that_revalidates_with_validator() {
+        let backend = RecordingBackend::new(vec![
+            Ok(resp_200_dated(
+                "payload",
+                "max-age=600",
+                "\"v1\"",
+                None,
+                Some("1200"),
+            )),
+            Ok(resp_304(Some("max-age=600"), None)),
+        ]);
+        let cache = HttpCache::new(backend);
+        let url = "https://example.test/age-above-max-age";
+        let (_, _, meta) = cache.fetch(url).await.unwrap();
+        let meta = meta.unwrap();
+        assert!(!is_fresh(&meta), "aged entry should already be stale");
+        let (body, _, _) = cache.fetch(url).await.unwrap();
+        assert_eq!(body, Bytes::from_static(b"payload"));
+        assert_eq!(cache.backend.calls(), 2);
+        assert_eq!(
+            cache.backend.conditionals_seen()[1]
+                .if_none_match
+                .as_deref(),
+            Some("\"v1\"")
+        );
+    }
+
+    #[tokio::test]
+    async fn oversized_age_saturates_and_stores_stale_entry() {
+        let backend = MockBackend::new(vec![Ok(resp_200_dated(
+            "payload",
+            "max-age=600",
+            "\"v1\"",
+            None,
+            Some(&"9".repeat(45)),
+        ))]);
+        let cache = HttpCache::new(backend);
+        let (_, _, meta) = cache
+            .fetch("https://example.test/age-overflow")
+            .await
+            .unwrap();
+        let meta = meta.unwrap();
+        assert_eq!(meta.stored_at, SystemTime::UNIX_EPOCH);
+        assert!(!is_fresh(&meta));
+    }
+
+    #[tokio::test]
+    async fn future_date_does_not_backdate_beyond_response_time() {
+        let start = SystemTime::now();
+        let backend = MockBackend::new(vec![Ok(resp_200_dated(
+            "payload",
+            "max-age=600",
+            "\"v1\"",
+            Some(start + Duration::from_secs(3600)),
+            None,
+        ))]);
+        let cache = HttpCache::new(backend);
+        let (_, _, meta) = cache
+            .fetch("https://example.test/future-date")
+            .await
+            .unwrap();
+        let meta = meta.unwrap();
+        assert!(meta.stored_at >= start - Duration::from_secs(10));
+        assert!(meta.stored_at <= start + Duration::from_secs(10));
     }
 }

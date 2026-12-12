@@ -44,7 +44,7 @@ pub struct CacheMeta {
     pub etag: Option<String>,
     /// Sent as `If-Modified-Since` on revalidation.
     pub last_modified: Option<String>,
-    /// When the entry was stored; freshness is measured from here.
+    /// Response time minus the response's age on arrival; freshness is measured from here.
     pub stored_at: std::time::SystemTime,
     /// Freshness window, from the policy's TTL.
     pub fresh_for: Duration,
