@@ -210,8 +210,8 @@ impl PersistHandle {
 }
 
 impl QueryClient {
-    /// Only `Success` resources whose `T` has a registered serializer are
-    /// collected; unregistered types are skipped.
+    /// Registration is keyed by `T` alone, so registering `T` again
+    /// overwrites the prior registration for `T`.
     pub fn register_serializer<T, E>(&mut self, f: fn(&T) -> JsonValue)
     where
         T: Clone + Send + Sync + 'static,
@@ -448,34 +448,45 @@ impl Persister for NoopPersister {
     }
 }
 
-/// Load a snapshot and re-prime the live cache with it: the value-carrying
-/// counterpart to the metadata-only
-/// [`QueryClient::hydrate`](super::QueryClient::hydrate). Stored `to_path()`
-/// keys are decoded with `QueryKey::from_path` so `Exact`/`Prefix` filters
-/// match live multi-segment keys. Returns the post-filter snapshot so
-/// callers can inspect entries or prime types with no registered
-/// deserializer. The persister's output is trusted beyond the version
-/// check: one reading untrusted storage must validate payloads itself.
-pub async fn hydrate<P: Persister>(
-    client: &mut QueryClient,
-    persister: &P,
-    filter: &PersistFilter,
-    max_age: Duration,
-    cx: &mut App,
-) -> Result<PersistSnapshot, PersistError> {
-    let snapshot = persister.load().await?;
-    // Checked here too so an in-memory persister cannot bypass the version gate.
+fn check_persist_version(snapshot: &PersistSnapshot) -> Result<(), PersistError> {
     if snapshot.version != PERSIST_VERSION {
         return Err(PersistError::VersionMismatch {
             expected: PERSIST_VERSION,
             found: snapshot.version,
         });
     }
+    Ok(())
+}
+
+/// Load and version-check a snapshot without borrowing a
+/// [`QueryClient`](super::QueryClient) or an [`App`], so the load can be
+/// awaited or spawned on the background executor without holding a GPUI
+/// global lease across the await. Apply the result with
+/// [`hydrate_with_snapshot`].
+pub async fn load_persisted<P: Persister>(persister: &P) -> Result<PersistSnapshot, PersistError> {
+    let snapshot = persister.load().await?;
+    check_persist_version(&snapshot)?;
+    Ok(snapshot)
+}
+
+/// Apply an already loaded snapshot to the live cache synchronously.
+/// Deserializers are read at apply time, so one registered while the load
+/// was in flight is used. The persister's output is trusted beyond the
+/// version check: one reading untrusted storage must validate payloads
+/// itself.
+pub fn hydrate_with_snapshot(
+    client: &mut QueryClient,
+    snapshot: &PersistSnapshot,
+    filter: &PersistFilter,
+    max_age: Duration,
+    cx: &mut App,
+) -> Result<(), PersistError> {
+    check_persist_version(snapshot)?;
     let now_ms = crate::client::time::current_time_ms();
     let max_age_ms = max_age.as_millis() as u64;
 
     let Some(deserializers) = client.deserializers.as_ref() else {
-        return Ok(snapshot);
+        return Ok(());
     };
 
     let steps: Vec<HydrateStep> = deserializers.iter().cloned().collect();
@@ -493,6 +504,30 @@ pub async fn hydrate<P: Persister>(
         }
     }
 
+    Ok(())
+}
+
+/// Load a snapshot and re-prime the live cache with it: the value-carrying
+/// counterpart to the metadata-only
+/// [`QueryClient::hydrate`](super::QueryClient::hydrate). Stored `to_path()`
+/// keys are decoded with `QueryKey::from_path` so `Exact`/`Prefix` filters
+/// match live multi-segment keys. Returns the full loaded snapshot so
+/// callers can inspect entries or prime types with no registered
+/// deserializer.
+///
+/// Callers inside GPUI tasks should prefer [`load_persisted`] followed by
+/// [`hydrate_with_snapshot`]: `load_persisted` borrows neither the client
+/// nor the app, so it can run on the background executor without holding a
+/// `QueryClient` lease across the await.
+pub async fn hydrate<P: Persister>(
+    client: &mut QueryClient,
+    persister: &P,
+    filter: &PersistFilter,
+    max_age: Duration,
+    cx: &mut App,
+) -> Result<PersistSnapshot, PersistError> {
+    let snapshot = load_persisted(persister).await?;
+    hydrate_with_snapshot(client, &snapshot, filter, max_age, cx)?;
     Ok(snapshot)
 }
 

@@ -9,11 +9,12 @@ use gpui::{AppContext as _, BorrowAppContext as _, Entity, TestAppContext};
 
 use crate::client::{
     CacheMutation, NoopPersister, PersistError, PersistFilter, PersistHandle, PersistOptions,
-    PersistSnapshot, PersistedEntry, Persister, QueryClient, hydrate,
+    PersistSnapshot, PersistedEntry, Persister, QueryClient, hydrate, hydrate_with_snapshot,
+    load_persisted,
 };
 use crate::core::{
-    InfiniteQueryResource, MutationResource, QueryError, QueryFetchMode, QueryKey,
-    QueryKeyFilter, QueryResource, QueryStatus,
+    InfiniteQueryResource, MutationResource, QueryError, QueryFetchMode, QueryKey, QueryKeyFilter,
+    QueryResource, QueryStatus,
 };
 use crate::hook::{
     InfiniteQueryOptions, fetch_query, mutate, use_infinite_query, use_mutation, use_query_manual,
@@ -49,6 +50,25 @@ impl Persister for MemPersister {
 
 fn ser_string(s: &String) -> serde_json::Value {
     serde_json::to_value(s).expect("serialize")
+}
+
+fn persisted_entry(value: serde_json::Value, cached_at: u64) -> PersistedEntry {
+    PersistedEntry {
+        value,
+        cached_at,
+        cache_policy: crate::core::CachePolicy::default(),
+        meta: None,
+    }
+}
+
+fn snapshot_from_entries(entries: Vec<(&str, PersistedEntry)>) -> PersistSnapshot {
+    PersistSnapshot {
+        entries: entries
+            .into_iter()
+            .map(|(key, entry)| (key.to_string(), entry))
+            .collect(),
+        version: crate::client::PERSIST_VERSION,
+    }
 }
 
 fn zero_debounce() -> PersistOptions {
@@ -406,10 +426,14 @@ fn test_collect_persist_snapshot_skips_non_success_entries(cx: &mut TestAppConte
 
             let failed = client.resource::<String, QueryError>(QueryKey::from("failed_entry"), cx);
             failed.update(cx, |r, _| {
-                r.apply_failure(QueryError::response("boom"), crate::client::current_time_ms())
+                r.apply_failure(
+                    QueryError::response("boom"),
+                    crate::client::current_time_ms(),
+                )
             });
 
-            let refetching = client.resource::<String, QueryError>(QueryKey::from("refetching"), cx);
+            let refetching =
+                client.resource::<String, QueryError>(QueryKey::from("refetching"), cx);
             refetching.update(cx, |r, _| {
                 r.apply_success("stale".to_string(), crate::client::current_time_ms())
             });
@@ -417,7 +441,11 @@ fn test_collect_persist_snapshot_skips_non_success_entries(cx: &mut TestAppConte
                 .next_request_id_for_key::<String, QueryError>(&QueryKey::from("refetching"))
                 .expect("rid");
             refetching.update(cx, |r, _| {
-                let _ = r.begin_request_with_id(Some(rid), crate::client::current_time_ms(), QueryFetchMode::Force);
+                let _ = r.begin_request_with_id(
+                    Some(rid),
+                    crate::client::current_time_ms(),
+                    QueryFetchMode::Force,
+                );
             });
             assert_eq!(
                 refetching.read(cx).status(),
@@ -1562,4 +1590,352 @@ fn evicted_and_recreated_entry_reserializes_at_matching_write_count(cx: &mut Tes
          epoch must still re-serialize; the flushed gate needs entity identity"
     );
     let _ = harness;
+}
+
+#[derive(Clone)]
+struct GatedLoadPersister {
+    gate: FlushGate,
+    snapshot: PersistSnapshot,
+}
+
+impl Persister for GatedLoadPersister {
+    async fn load(&self) -> Result<PersistSnapshot, PersistError> {
+        self.gate.wait().await;
+        Ok(self.snapshot.clone())
+    }
+
+    async fn save(&self, _snapshot: &PersistSnapshot) -> Result<(), PersistError> {
+        Ok(())
+    }
+}
+
+fn gated_load_persister(gate: FlushGate, key: &str, value: &str) -> GatedLoadPersister {
+    GatedLoadPersister {
+        gate,
+        snapshot: snapshot_from_entries(vec![(
+            key,
+            persisted_entry(serde_json::json!(value), crate::client::current_time_ms()),
+        )]),
+    }
+}
+
+#[gpui::test]
+fn load_persisted_pending_allows_concurrent_update_global_then_hydrate_with_snapshot_primes_cache(
+    cx: &mut TestAppContext,
+) {
+    setup_query_client(cx);
+    let gate = FlushGate::default();
+    let persister = gated_load_persister(gate.clone(), "gated_load_key", "gated-loaded");
+
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, _cx| {
+            client
+                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+        });
+    });
+
+    let mut load = Box::pin(load_persisted(&persister));
+    let mut poll_cx = std::task::Context::from_waker(Waker::noop());
+    assert!(
+        matches!(load.as_mut().poll(&mut poll_cx), Poll::Pending),
+        "load must pend on the gate"
+    );
+
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.set_query_data::<String, QueryError>(
+                "while_load_pending",
+                "concurrent".to_string(),
+                cx,
+            );
+            assert_eq!(
+                client.get_query_data::<String, QueryError>(
+                    &QueryKey::from("while_load_pending"),
+                    cx
+                ),
+                Some("concurrent".to_string())
+            );
+            assert_eq!(
+                client.get_query_data::<String, QueryError>(&QueryKey::from("gated_load_key"), cx),
+                None
+            );
+        });
+    });
+
+    let gated_entity = cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.resource::<String, QueryError>(QueryKey::from("gated_load_key"), cx)
+        })
+    });
+
+    gate.release();
+    let snapshot = match load.as_mut().poll(&mut poll_cx) {
+        Poll::Ready(result) => result.expect("gated load succeeds after release"),
+        Poll::Pending => panic!("gated load must complete after release"),
+    };
+
+    let outcome = cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            hydrate_with_snapshot(client, &snapshot, &PersistFilter::All, DAY, cx)
+        })
+    });
+    assert!(
+        outcome.is_ok(),
+        "hydrate_with_snapshot should succeed: {:?}",
+        outcome.err()
+    );
+
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            assert_eq!(
+                client.get_query_data::<String, QueryError>(&QueryKey::from("gated_load_key"), cx),
+                Some("gated-loaded".to_string())
+            );
+        });
+    });
+    let _ = gated_entity;
+}
+
+#[gpui::test]
+fn hydrate_with_snapshot_uses_deserializer_registered_during_load(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    let gate = FlushGate::default();
+    let persister = gated_load_persister(gate.clone(), "late_key", "late-value");
+
+    let late_entity = cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.resource::<String, QueryError>(QueryKey::from("late_key"), cx)
+        })
+    });
+
+    let mut load = Box::pin(load_persisted(&persister));
+    let mut poll_cx = std::task::Context::from_waker(Waker::noop());
+    assert!(
+        matches!(load.as_mut().poll(&mut poll_cx), Poll::Pending),
+        "load must pend on the gate"
+    );
+
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, _cx| {
+            client
+                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+        });
+    });
+
+    gate.release();
+    let snapshot = match load.as_mut().poll(&mut poll_cx) {
+        Poll::Ready(result) => result.expect("gated load succeeds after release"),
+        Poll::Pending => panic!("gated load must complete after release"),
+    };
+
+    let outcome = cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            hydrate_with_snapshot(client, &snapshot, &PersistFilter::All, DAY, cx)
+        })
+    });
+    assert!(
+        outcome.is_ok(),
+        "hydrate_with_snapshot should succeed: {:?}",
+        outcome.err()
+    );
+
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            assert_eq!(
+                client.get_query_data::<String, QueryError>(&QueryKey::from("late_key"), cx),
+                Some("late-value".to_string())
+            );
+        });
+    });
+    let _ = late_entity;
+}
+
+#[gpui::test]
+fn hydrate_with_snapshot_rejects_version_mismatch_without_priming(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    let mut stale = snapshot_from_entries(vec![(
+        "stale_key",
+        persisted_entry(serde_json::json!("stale"), crate::client::current_time_ms()),
+    )]);
+    stale.version = crate::client::PERSIST_VERSION - 1;
+
+    let persister = MemPersister::default();
+    *persister.load_value.lock().unwrap() = Some(stale.clone());
+    match block_on_ready(load_persisted(&persister)) {
+        Err(PersistError::VersionMismatch { expected, found }) => {
+            assert_eq!(expected, crate::client::PERSIST_VERSION);
+            assert_eq!(found, crate::client::PERSIST_VERSION - 1);
+        }
+        other => panic!("expected VersionMismatch from load_persisted, got {other:?}"),
+    }
+
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, _cx| {
+            client
+                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+        });
+        let outcome = cx.update_global::<QueryClient, _>(|client, cx| {
+            hydrate_with_snapshot(client, &stale, &PersistFilter::All, DAY, cx)
+        });
+        match outcome {
+            Err(PersistError::VersionMismatch { expected, found }) => {
+                assert_eq!(expected, crate::client::PERSIST_VERSION);
+                assert_eq!(found, crate::client::PERSIST_VERSION - 1);
+            }
+            other => panic!("expected VersionMismatch, got {other:?}"),
+        }
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            assert_eq!(
+                client.get_query_data::<String, QueryError>(&QueryKey::from("stale_key"), cx),
+                None,
+                "a previous-format snapshot must not prime any value"
+            );
+        });
+    });
+}
+
+#[gpui::test]
+fn hydrate_with_snapshot_respects_filter_and_max_age(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    let now = crate::client::current_time_ms();
+    let snapshot = snapshot_from_entries(vec![
+        (
+            "users::1",
+            persisted_entry(serde_json::json!("fresh-user"), now),
+        ),
+        (
+            "users::old",
+            persisted_entry(serde_json::json!("ancient-user"), 0),
+        ),
+        (
+            "posts::9",
+            persisted_entry(serde_json::json!("fresh-post"), now),
+        ),
+    ]);
+
+    let held_entities = cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            vec![
+                client.resource::<String, QueryError>(QueryKey::from(["users", "1"]), cx),
+                client.resource::<String, QueryError>(QueryKey::from(["users", "old"]), cx),
+                client.resource::<String, QueryError>(QueryKey::from(["posts", "9"]), cx),
+            ]
+        })
+    });
+
+    let outcome = cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client
+                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            hydrate_with_snapshot(
+                client,
+                &snapshot,
+                &PersistFilter::Prefix(QueryKey::from(["users"])),
+                Duration::from_secs(60),
+                cx,
+            )
+        })
+    });
+    assert!(
+        outcome.is_ok(),
+        "hydrate_with_snapshot should succeed: {:?}",
+        outcome.err()
+    );
+
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            assert_eq!(
+                client.get_query_data::<String, QueryError>(&QueryKey::from(["users", "1"]), cx),
+                Some("fresh-user".to_string())
+            );
+            assert_eq!(
+                client.get_query_data::<String, QueryError>(&QueryKey::from(["users", "old"]), cx),
+                None,
+                "an entry older than max_age must be skipped"
+            );
+            assert_eq!(
+                client.get_query_data::<String, QueryError>(&QueryKey::from(["posts", "9"]), cx),
+                None,
+                "an entry outside the filter must be skipped"
+            );
+        });
+    });
+    let _ = held_entities;
+}
+
+#[gpui::test]
+fn hydrate_with_snapshot_primes_and_notifies_mounted_observer(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    let persister = MemPersister::default();
+    let mut snap = PersistSnapshot {
+        entries: Default::default(),
+        version: crate::client::PERSIST_VERSION,
+    };
+    snap.entries.insert(
+        "hydrate-snapshot-notify".to_string(),
+        persisted_entry(
+            serde_json::json!("hydrated"),
+            crate::client::current_time_ms(),
+        ),
+    );
+    *persister.load_value.lock().unwrap() = Some(snap);
+
+    struct H {
+        _entity: Entity<QueryResource<String, QueryError>>,
+        _sub: gpui::Subscription,
+    }
+    let harness = cx.new(|cx| {
+        cx.update_global::<QueryClient, _>(|client, _cx| {
+            client
+                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+        });
+        let (entity, sub) = use_query_manual::<String, QueryError, _>(
+            QueryKey::from("hydrate-snapshot-notify"),
+            crate::core::CachePolicy::NoCache,
+            crate::core::RequestPolicy::LatestWins,
+            cx,
+        );
+        H {
+            _entity: entity,
+            _sub: sub,
+        }
+    });
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_for_observer = hits.clone();
+    let _notified = harness.update(cx, |_, cx| {
+        cx.observe_self(move |_, _| {
+            hits_for_observer.fetch_add(1, Ordering::SeqCst);
+        })
+    });
+
+    let snapshot = block_on_ready(load_persisted(&persister)).expect("load_persisted succeeds");
+    let outcome = cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            hydrate_with_snapshot(client, &snapshot, &PersistFilter::All, DAY, cx)
+        })
+    });
+    assert!(
+        outcome.is_ok(),
+        "hydrate_with_snapshot should succeed: {:?}",
+        outcome.err()
+    );
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            assert_eq!(
+                client.get_query_data::<String, QueryError>(
+                    &QueryKey::from("hydrate-snapshot-notify"),
+                    cx
+                ),
+                Some("hydrated".to_string()),
+                "hydrate_with_snapshot should have primed the value"
+            );
+        });
+    });
+    assert!(
+        hits.load(Ordering::SeqCst) >= 1,
+        "hydrate_with_snapshot priming via set_query_data must re-render a mounted use_query consumer"
+    );
 }
