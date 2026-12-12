@@ -5,6 +5,10 @@ use crate::core::*;
 fn arb_cache_policy() -> impl Strategy<Value = CachePolicy> {
     prop_oneof![
         Just(CachePolicy::NoCache),
+        Just(CachePolicy::StaleWhileRevalidate {
+            ttl_ms: 0,
+            stale_ms: 0,
+        }),
         (any::<u64>()).prop_map(|ttl_ms| CachePolicy::Ttl { ttl_ms }),
         (any::<u64>(), any::<u64>()).prop_map(|(ttl_ms, stale_ms)| {
             CachePolicy::StaleWhileRevalidate { ttl_ms, stale_ms }

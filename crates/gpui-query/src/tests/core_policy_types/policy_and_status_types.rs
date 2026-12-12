@@ -204,6 +204,8 @@ fn cache_policy_swr_zero_stale_window_never_serves_stale() {
     };
     assert!(!policy.is_stale_but_serveable(0));
     assert!(!policy.is_stale_but_serveable(1));
+    assert!(!policy.is_fresh(0));
+    assert!(policy.is_expired(0));
     assert!(policy.is_expired(1));
 }
 

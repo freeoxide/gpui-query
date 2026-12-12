@@ -248,3 +248,17 @@ fn cancel_at_stamps_caller_time_only_when_loading() {
     assert!(!m.cancel_at(QueryError::cancelled("again"), 111));
     assert_eq!(m.last_updated_at_ms(), Some(999));
 }
+
+#[test]
+fn mutation_equality_ignores_generation_history() {
+    let mut seasoned: MutationResource<&'static str, i32> =
+        MutationResource::new(RetryPolicy::no_retries());
+    seasoned.begin("vars");
+    seasoned.reset();
+    seasoned.begin("vars");
+    seasoned.reset();
+    let fresh: MutationResource<&'static str, i32> =
+        MutationResource::new(RetryPolicy::no_retries());
+    assert_eq!(seasoned.status(), fresh.status());
+    assert_eq!(seasoned, fresh);
+}

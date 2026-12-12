@@ -38,6 +38,17 @@ impl MutationStatus {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+struct Generation(u64);
+
+impl PartialEq for Generation {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Generation {}
+
 /// `V` is the variables (input) type, `T` the success output, `E` the error.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MutationResource<V, T, E = QueryError> {
@@ -50,7 +61,7 @@ pub struct MutationResource<V, T, E = QueryError> {
     cancelled_count: u64,
     retry_policy: RetryPolicy,
     #[serde(skip)]
-    generation: u64,
+    generation: Generation,
     /// Terminal-completion time (not insertion time) drives `MutationBucket`
     /// GC recency; runtime state, not persisted.
     #[serde(skip)]
@@ -89,7 +100,7 @@ impl<V, T, E> MutationResource<V, T, E> {
             retry_count: 0,
             cancelled_count: 0,
             retry_policy,
-            generation: 0,
+            generation: Generation(0),
             last_updated_at_ms: None,
             signal: None,
             #[cfg(feature = "hook")]
@@ -109,7 +120,7 @@ impl<V, T, E> MutationResource<V, T, E> {
 
     #[cfg_attr(not(feature = "hook"), allow(dead_code))]
     pub(crate) fn generation(&self) -> u64 {
-        self.generation
+        self.generation.0
     }
 
     pub fn data(&self) -> Option<&T> {
@@ -173,7 +184,7 @@ impl<V, T, E> MutationResource<V, T, E> {
         if let Some(old_signal) = self.signal.as_ref() {
             old_signal.cancel();
         }
-        self.generation = self.generation.saturating_add(1);
+        self.generation.0 = self.generation.0.saturating_add(1);
         self.status = MutationStatus::Loading;
         self.variables = Some(variables);
         self.error = None;
@@ -230,7 +241,7 @@ impl<V, T, E> MutationResource<V, T, E> {
         if let Some(signal) = self.signal.as_ref() {
             signal.cancel();
         }
-        self.generation = self.generation.saturating_add(1);
+        self.generation.0 = self.generation.0.saturating_add(1);
         self.status = MutationStatus::Idle;
         self.data = None;
         self.error = None;
@@ -278,7 +289,7 @@ impl<V, T, E> MutationResource<V, T, E> {
         if self.status != MutationStatus::Loading {
             return false;
         }
-        self.generation = self.generation.saturating_add(1);
+        self.generation.0 = self.generation.0.saturating_add(1);
         self.cancelled_count = self.cancelled_count.saturating_add(1);
         self.status = MutationStatus::Failure;
         self.data = None;
