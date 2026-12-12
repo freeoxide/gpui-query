@@ -16,14 +16,12 @@ pub mod client;
 #[cfg_attr(docsrs, doc(cfg(feature = "hook")))]
 pub mod hook;
 
-// current_time_ms is defined identically in client and hook; the duplicate glob re-export is harmless.
 #[cfg(feature = "core")]
 #[cfg_attr(docsrs, doc(cfg(feature = "core")))]
 pub use core::*;
 
 #[cfg(feature = "client")]
 #[cfg_attr(docsrs, doc(cfg(feature = "client")))]
-#[allow(ambiguous_glob_reexports)]
 pub use client::*;
 
 #[cfg(feature = "hook")]

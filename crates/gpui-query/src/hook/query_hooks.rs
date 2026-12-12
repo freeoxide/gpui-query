@@ -2,13 +2,11 @@
 //! two-phase `accept_current_request` protocol, and each task holds only a
 //! `WeakEntity`, so it self-terminates on entity drop.
 
-#[cfg(not(debug_assertions))]
-use gpui::AppContext as _;
-use gpui::{BorrowAppContext as _, Context, Entity, Subscription};
+use gpui::{AppContext as _, BorrowAppContext as _, Context, Entity, Subscription};
 
 use crate::client::{QueryClient, QueryObserver};
 use crate::core::{
-    CachePolicy, Fetched, QueryFetchMode, QueryKey, QueryResource, QuerySignal, QueryStatus,
+    CachePolicy, Fetched, QueryFetchMode, QueryKey, QueryResource, QuerySignal, RefetchTrigger,
     RequestPolicy,
 };
 
@@ -18,7 +16,8 @@ use super::fetch_retry::{
 };
 
 /// Creates or reuses the resource in the global [`QueryClient`] and spawns a
-/// fetch if it is idle; call it in a constructor, never in `render`.
+/// mount fetch subject to `QueryOptions::refetch_on_mount` and the cache
+/// policy; call it in a constructor, never in `render`.
 ///
 /// # Example
 ///
@@ -101,13 +100,18 @@ where
         request_policy,
         retry_policy,
         force_fetch,
+        refetch_on_mount,
         ..
     } = options;
     let (entity, subscription) = use_query_manual(key.clone(), cache_policy, request_policy, cx);
 
     entity.update(cx, |r, _| r.set_retry_policy(retry_policy.clone()));
 
-    if entity.read_with(cx, |r, _| r.status() == QueryStatus::Idle) {
+    let should_fetch_on_mount = match refetch_on_mount {
+        RefetchTrigger::Never => force_fetch,
+        RefetchTrigger::IfStale | RefetchTrigger::Always => true,
+    };
+    if should_fetch_on_mount && entity.read_with(cx, |r, _| !r.status().is_loading()) {
         let fetch_mode = if force_fetch {
             QueryFetchMode::Force
         } else {
@@ -146,8 +150,8 @@ where
 {
     let (entity, subscription) = use_query_manual(key, cache_policy, request_policy, cx);
 
-    if entity.read_with(cx, |r, _| r.status() == QueryStatus::Idle) {
-        spawn_retry_fetch(&entity, fetcher, cx);
+    if entity.read_with(cx, |r, _| !r.status().is_loading()) {
+        spawn_retry_fetch(&entity, fetcher, cx, QueryFetchMode::Normal);
     }
 
     (entity, subscription)
@@ -181,16 +185,24 @@ where
     Fut: std::future::Future<Output = Result<T, E>> + Send + 'static,
 {
     let opts = options.into();
-    use_query_unsignalled(
-        opts.key,
-        opts.cache_policy,
-        opts.request_policy,
-        fetcher,
-        cx,
-    )
+    let should_fetch_on_mount = match opts.refetch_on_mount {
+        RefetchTrigger::Never => opts.force_fetch,
+        RefetchTrigger::IfStale | RefetchTrigger::Always => true,
+    };
+    let fetch_mode = if opts.force_fetch {
+        QueryFetchMode::Force
+    } else {
+        QueryFetchMode::Normal
+    };
+    let (entity, subscription) =
+        use_query_manual(opts.key, opts.cache_policy, opts.request_policy, cx);
+    if should_fetch_on_mount && entity.read_with(cx, |r, _| !r.status().is_loading()) {
+        spawn_retry_fetch(&entity, fetcher, cx, fetch_mode);
+    }
+    (entity, subscription)
 }
 
-/// Entity + observer without starting a fetch; panics in debug builds when no [`QueryClient`] global is set (release falls back to a standalone entity).
+/// Entity + observer without starting a fetch; when no [`QueryClient`] global is set, logs a warning in debug builds and falls back to a standalone entity.
 pub fn use_query_manual<T, E, C>(
     key: QueryKey,
     cache_policy: CachePolicy,
@@ -209,15 +221,13 @@ where
     } else {
         #[cfg(debug_assertions)]
         {
-            panic!(
+            eprintln!(
                 "use_query_manual: QueryClient is not initialized. \
-                 Call cx.set_global(QueryClient::new()) before using query hooks."
+                 Call cx.set_global(QueryClient::new()) before using query hooks. \
+                 Falling back to standalone entity (no shared caching, no GC)."
             );
         }
-        #[cfg(not(debug_assertions))]
-        {
-            cx.new(|_| QueryResource::new(key, cache_policy, request_policy))
-        }
+        cx.new(|_| QueryResource::new(key, cache_policy, request_policy))
     };
 
     let observer = QueryObserver::new(&entity);
@@ -245,7 +255,7 @@ pub fn fetch_query<T, E, C, F, Fut>(
     F: Fn() -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<T, E>> + Send + 'static,
 {
-    spawn_retry_fetch(entity, fetcher, cx);
+    spawn_retry_fetch(entity, fetcher, cx, QueryFetchMode::Normal);
 }
 
 /// [`fetch_query`] whose fetcher may return [`Fetched<T>`](crate::core::Fetched)
@@ -261,13 +271,14 @@ pub fn fetch_query_with_policy<T, E, C, F, Fut>(
     F: Fn() -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<Fetched<T>, E>> + Send + 'static,
 {
-    spawn_retry_fetch(entity, fetcher, cx);
+    spawn_retry_fetch(entity, fetcher, cx, QueryFetchMode::Normal);
 }
 
 fn spawn_retry_fetch<T, E, C, F, Fut, Out>(
     entity: &Entity<QueryResource<T, E>>,
     fetcher: F,
     cx: &mut Context<C>,
+    fetch_mode: QueryFetchMode,
 ) where
     T: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + std::fmt::Debug + 'static,
@@ -276,9 +287,7 @@ fn spawn_retry_fetch<T, E, C, F, Fut, Out>(
     F: Fn() -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<Out, E>> + Send + 'static,
 {
-    let (Some(request_id), _signal) =
-        begin_request_on_entity(entity, cx, QueryFetchMode::Normal, None)
-    else {
+    let (Some(request_id), _signal) = begin_request_on_entity(entity, cx, fetch_mode, None) else {
         return;
     };
     let weak = entity.downgrade();

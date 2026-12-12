@@ -1,5 +1,3 @@
-//! `use_infinite_query` plus the public `fetch_*_page_infinite` helpers.
-
 mod fetch_helpers;
 mod fetch_runners;
 mod hook;

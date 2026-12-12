@@ -4,7 +4,7 @@ title: Migrating from v1 to v2
 description: "The breaking and behavioral changes from gpui-query v1 to the options-first v2 API"
 ---
 
-gpui-query v2 (the main crate since `0.1.1`, when the rewrite replaced the v1 API now frozen in `gpui-query-legacy`) is an options-first redesign. The hooks keep the same names, but the call signatures, return types, and a number of internal behaviors changed. This page is a checklist for porting a v1 codebase to v2, grouped by what breaks. The current release is `0.3.0`, and its changelog entry lists only fixes and additive changes, so every step here applies to `0.3.x` unchanged.
+gpui-query v2 (the main crate since `0.1.1`, when the rewrite replaced the v1 API now frozen in `gpui-query-legacy`) is an options-first redesign. The hooks keep the same names, but the call signatures, return types, and a number of internal behaviors changed. This page is a checklist for porting a v1 codebase to v2, grouped by what breaks. The current release is `0.3.1`, and its changelog entry lists only fixes and additive changes, so every step here applies to `0.3.x` unchanged.
 
 ## Summary of what changed
 
@@ -15,7 +15,7 @@ gpui-query v2 (the main crate since `0.1.1`, when the rewrite replaced the v1 AP
 | Fetcher signal        | Optional                                    | Always receives a `QuerySignal`                      |
 | Error interop         | `QueryError` without `Error` impl            | `QueryError: Display + Error` (`?` and `anyhow`)     |
 | Infinite `max_pages`  | Unbounded                                    | Defaults to `Some(50)`                               |
-| Mutation GC           | Effectively a no-op                          | Real GC, respects `gc_time_ms`                       |
+| Mutation GC           | Effectively a no-op                          | Real GC, runs off `QueryClient::with_gc_time`          |
 | Status dedup          | Re-rendered on every mutation                | `QueryObserver` deduplicates by status               |
 
 ## 1. Switch to options-first
