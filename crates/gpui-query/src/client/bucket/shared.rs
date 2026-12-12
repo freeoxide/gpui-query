@@ -254,9 +254,11 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         (entity, request_id)
     }
 
-    /// Dead entries are age-zero candidates; the mirror can be stale, so the
-    /// winner is confirmed with one entity read.
+    /// Dead entries are age-zero candidates; a stale mirror can hide a
+    /// settled or freshly completed entry, so each candidate is re-read once.
     pub(crate) fn evict_oldest(&mut self, cx: &App) -> bool {
+        let mut read = std::collections::HashSet::new();
+        let mut refreshed = false;
         loop {
             let target = self
                 .entries
@@ -273,27 +275,73 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
                 .min_by_key(|&(_, age)| age);
 
             let Some((key, _)) = target else {
-                return false; // no evictable entry (all live entries loading, or empty)
+                if refreshed {
+                    return false;
+                }
+                refreshed = true;
+                let keys: Vec<QueryKey> = self
+                    .entries
+                    .iter()
+                    .filter(|(key, entry)| !read.contains(*key) && entry.entity.is_upgradable())
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                for key in keys {
+                    let Some(entity) = self.entries.get(&key).and_then(|e| e.entity.upgrade())
+                    else {
+                        continue;
+                    };
+                    let (loading, last_updated) = entity.read_with(cx, |resource, _| {
+                        (
+                            resource.resource_is_loading(),
+                            resource.resource_last_updated(),
+                        )
+                    });
+                    read.insert(key.clone());
+                    if let Some(entry) = self.entries.get_mut(&key) {
+                        entry.loading = loading;
+                        entry.last_updated_ms = last_updated;
+                    }
+                }
+                continue;
             };
 
             let key = key.clone();
-            let still_loading = self
-                .entries
-                .get(&key)
-                .and_then(|e| e.entity.upgrade())
-                .map(|entity| entity.read(cx).resource_is_loading());
-
-            match still_loading {
-                Some(true) => {
-                    if let Some(entry) = self.entries.get_mut(&key) {
-                        entry.loading = true;
-                    }
-                }
-                _ => {
-                    self.entries.remove(&key);
-                    return true;
-                }
+            let Some(entry) = self.entries.get(&key) else {
+                return false;
+            };
+            if !entry.entity.is_upgradable() || read.contains(&key) {
+                self.entries.remove(&key);
+                return true;
             }
+            let Some(entity) = entry.entity.upgrade() else {
+                self.entries.remove(&key);
+                return true;
+            };
+            let mirror_last = entry.last_updated_ms;
+            let (loading, last_updated) = entity.read_with(cx, |resource, _| {
+                (
+                    resource.resource_is_loading(),
+                    resource.resource_last_updated(),
+                )
+            });
+            read.insert(key.clone());
+            if loading {
+                if let Some(entry) = self.entries.get_mut(&key) {
+                    entry.loading = true;
+                    entry.last_updated_ms = last_updated;
+                }
+                continue;
+            }
+            let newer =
+                last_updated.is_some_and(|live| mirror_last.is_none_or(|mirror| live > mirror));
+            if newer {
+                if let Some(entry) = self.entries.get_mut(&key) {
+                    entry.last_updated_ms = last_updated;
+                }
+                continue;
+            }
+            self.entries.remove(&key);
+            return true;
         }
     }
 
