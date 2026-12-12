@@ -3,6 +3,7 @@
 //! re-exported [`NoopPersister`] for tests and disabled modes.
 
 #![deny(missing_docs)]
+#![forbid(unsafe_code)]
 
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
@@ -139,8 +140,6 @@ impl FilePersister {
             .tempfile_in(parent)?;
         tmp.write_all(&bytes)?;
         tmp.as_file().sync_all()?;
-        #[cfg(target_os = "macos")]
-        try_fullfsync(tmp.as_file());
         tmp.persist(&self.path).map_err(|persist_err| {
             let io_err = persist_err.error;
             let denied = io_err.kind() == std::io::ErrorKind::PermissionDenied
@@ -185,7 +184,7 @@ impl FilePersister {
                 "JSON",
                 serde_json::from_slice(&buf).map_err(|e| e.to_string()),
             ),
-            PersistFormat::Bincode => ("bincode", bincode_load(&buf)),
+            PersistFormat::Bincode => ("bincode", bincode_load(&buf, self.max_load_bytes)),
         };
         let snapshot = match parsed {
             Ok(s) => s,
@@ -279,8 +278,14 @@ impl BincodeSnapshot {
     }
 }
 
-fn bincode_load(buf: &[u8]) -> Result<PersistSnapshot, String> {
-    let adapter: BincodeSnapshot = bincode::deserialize(buf).map_err(|e| e.to_string())?;
+fn bincode_load(buf: &[u8], limit: u64) -> Result<PersistSnapshot, String> {
+    use bincode::Options as _;
+    let adapter: BincodeSnapshot = bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .allow_trailing_bytes()
+        .with_limit(limit)
+        .deserialize(buf)
+        .map_err(|e| e.to_string())?;
     adapter.into_snapshot().map_err(|e| e.to_string())
 }
 
@@ -297,23 +302,6 @@ fn is_windows_access_denied(raw: Option<i32>) -> bool {
     {
         let _ = raw;
         false
-    }
-}
-
-// macOS `F_FULLFSYNC` also flushes the drive's write cache, unlike plain
-// `fsync`. Best-effort: the save already succeeded via the earlier `sync_all`.
-#[cfg(target_os = "macos")]
-fn try_fullfsync(file: &File) {
-    // F_FULLFSYNC = 0x00008027 (fcntl.h on Darwin); extern declared here to avoid a libc dep.
-    unsafe extern "C" {
-        fn fcntl(fd: std::os::fd::RawFd, cmd: std::ffi::c_int, ...) -> std::ffi::c_int;
-    }
-    const F_FULLFSYNC: std::ffi::c_int = 0x00008027;
-    use std::os::fd::AsRawFd;
-    // SAFETY: no variadic argument is passed and the fd is the temp file we just wrote.
-    let rc = unsafe { fcntl(file.as_raw_fd(), F_FULLFSYNC) };
-    if rc != 0 {
-        eprintln!("FilePersister: F_FULLFSYNC failed (rc={rc}); relying on fsync");
     }
 }
 
@@ -388,7 +376,7 @@ mod tests {
         };
         let bytes = bincode::serialize(&adapter).expect("serialize adapter frame");
         assert!(
-            bincode_load(&bytes).is_err(),
+            bincode_load(&bytes, DEFAULT_MAX_LOAD_BYTES).is_err(),
             "corrupt inner JSON must surface as a load error"
         );
 
@@ -418,7 +406,7 @@ mod tests {
             version: PERSIST_VERSION,
         };
         let bytes = bincode::serialize(&adapter).expect("serialize adapter frame");
-        assert!(bincode_load(&bytes).is_err());
+        assert!(bincode_load(&bytes, DEFAULT_MAX_LOAD_BYTES).is_err());
     }
 
     #[test]
