@@ -169,7 +169,7 @@ impl DeserializerRegistry {
             let Some(t) = deserialize(&entry.value) else {
                 return false;
             };
-            let _ = client.hydrate_query_data::<T, E>(key.clone(), t, entry, cx);
+            client.hydrate_query_data::<T, E>(key.clone(), t, entry, cx);
             true
         };
         self.steps.push(Arc::new(step));

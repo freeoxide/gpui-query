@@ -338,7 +338,7 @@ impl QueryClient {
         data: T,
         entry: &crate::client::persist::PersistedEntry,
         cx: &mut App,
-    ) -> bool {
+    ) {
         let key = key.into();
         let entity = match self.query::<T, E>(&key) {
             Some(entity) => {
@@ -348,7 +348,7 @@ impl QueryClient {
                         || resource.has_data()
                 });
                 if skip {
-                    return false;
+                    return;
                 }
                 entity
             }
@@ -361,6 +361,5 @@ impl QueryClient {
         if let Some(meta) = &entry.meta {
             self.record_meta(key, meta.clone());
         }
-        true
     }
 }
