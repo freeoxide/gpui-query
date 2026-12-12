@@ -39,6 +39,7 @@ impl MutationStatus {
 }
 
 #[derive(Clone, Debug, Default)]
+/// Compares equal always, so the derived resource equality ignores run history.
 struct Generation(u64);
 
 impl PartialEq for Generation {
