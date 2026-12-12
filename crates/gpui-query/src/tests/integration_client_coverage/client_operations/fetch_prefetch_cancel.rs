@@ -267,6 +267,16 @@ fn test_cancel_queries_across_type_buckets(cx: &mut TestAppContext) {
 
             assert!(sig_s.is_cancelled(), "String query should be cancelled");
             assert!(sig_u.is_cancelled(), "u32 query should be cancelled");
+            assert_eq!(entity_s.read(cx).status(), QueryStatus::Cancelled);
+            assert_eq!(entity_s.read(cx).active_request_id(), None);
+            assert!(!entity_s.read(cx).is_loading());
+            assert_eq!(entity_s.read(cx).cancelled_count(), 1);
+            assert_eq!(entity_s.read(cx).ignored_results(), 0);
+            assert_eq!(entity_u.read(cx).status(), QueryStatus::Cancelled);
+            assert_eq!(entity_u.read(cx).active_request_id(), None);
+            assert!(!entity_u.read(cx).is_loading());
+            assert_eq!(entity_u.read(cx).cancelled_count(), 1);
+            assert_eq!(entity_u.read(cx).ignored_results(), 0);
         });
     });
 }
@@ -295,12 +305,20 @@ fn test_cancel_queries_all_filter(cx: &mut TestAppContext) {
                 let _ = r.begin_request_with_id(Some(rid2), 1_000, QueryFetchMode::Normal);
             });
 
-            client.cancel_queries(&QueryKeyFilter::All, cx);
-
             let sig1 = e1.read(cx).signal().unwrap().clone();
             let sig2 = e2.read(cx).signal().unwrap().clone();
+
+            client.cancel_queries(&QueryKeyFilter::All, cx);
+
             assert!(sig1.is_cancelled());
             assert!(sig2.is_cancelled());
+            for resource in [e1.read(cx), e2.read(cx)] {
+                assert_eq!(resource.status(), QueryStatus::Cancelled);
+                assert_eq!(resource.active_request_id(), None);
+                assert!(!resource.is_loading());
+                assert_eq!(resource.cancelled_count(), 1);
+                assert_eq!(resource.ignored_results(), 0);
+            }
         });
     });
 }

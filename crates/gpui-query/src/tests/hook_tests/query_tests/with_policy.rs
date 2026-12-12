@@ -146,3 +146,30 @@ fn test_fetch_query_with_policy_overrides_on_refetch(cx: &mut TestAppContext) {
         assert_eq!(resource.data(), Some(&"second"));
     });
 }
+
+#[cfg(feature = "persist")]
+#[gpui::test]
+fn c1_meta_without_query_client_reaches_success(cx: &mut TestAppContext) {
+    struct H {
+        entity: Entity<QueryResource<&'static str, QueryError>>,
+        _sub: gpui::Subscription,
+    }
+    let harness = cx.new(|cx| {
+        let (entity, _sub) = use_query_with_policy(
+            QueryOptions::new("c1-meta-no-client").cache_policy(CachePolicy::Ttl { ttl_ms: 0 }),
+            |_signal| async move {
+                Ok::<_, QueryError>(
+                    Fetched::new("meta-data").with_meta(serde_json::json!({"etag": "v1"})),
+                )
+            },
+            cx,
+        );
+        H { entity, _sub }
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let resource = harness.read(cx).entity.read(cx);
+        assert_eq!(resource.status(), QueryStatus::Success);
+        assert_eq!(resource.data(), Some(&"meta-data"));
+    });
+}
