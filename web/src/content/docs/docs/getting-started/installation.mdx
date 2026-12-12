@@ -86,7 +86,7 @@ cx.set_global(client);
 ```
 
 :::note
-If a query hook (`use_query` and its variants) runs before a `QueryClient` is installed, it panics in debug builds. In release builds it falls back to a standalone entity, with no shared cache, deduplication, or GC. (`use_mutation` and `use_infinite_query` fall back to a standalone entity without panicking.) Always install the client during app startup.
+If a query hook (`use_query` and its variants) runs before a `QueryClient` is installed, it logs a warning in debug builds and falls back to a standalone entity, with no shared cache, deduplication, or GC, in every build mode. `use_mutation` and `use_infinite_query` fall back the same way (the mutation hook also skips client registration). Always install the client during app startup.
 :::
 
 ## Verify it is reachable

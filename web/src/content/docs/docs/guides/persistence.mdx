@@ -23,7 +23,9 @@ The cache stores type-erased buckets, so persistence has to move typed data (`Ve
 | `Persister` | Async trait **you implement**: `load() -> Result<PersistSnapshot, PersistError>` and `save(&PersistSnapshot) -> Result<(), PersistError>`. |
 | `PersistSnapshot` / `PersistedEntry` | The on-wire shape: a map of key → `{ value (JSON), cached_at, cache_policy, meta }`. |
 | `QueryClient::persist_with` | A debounced driver that reacts to cache mutations, collecting one snapshot per debounce window (bursts coalesce into a single save of the latest state) and handing it to the persister. Returns a `PersistHandle` drop-guard. |
-| `hydrate` (free fn) | Cold-start restore: load a snapshot and re-prime the live cache. |
+| `load_persisted` (free fn) | Load and version-check a snapshot. No client or `App` borrow, so the load can run on the background executor. |
+| `hydrate_with_snapshot` (free fn) | Apply a loaded snapshot synchronously, in a short lease. |
+| `hydrate` (free fn) | Cold-start restore: load then apply. It holds `&mut` across the load await, so prefer the split pair inside a running app. |
 | `SerializerRegistry` / `DeserializerRegistry` | Typed `T -> JSON` and `JSON -> T` conversions; serializers keyed by `T`, deserializers are unkeyed steps that `hydrate` tries in registration order. Required for the value-carrying round-trip. |
 | `PersistOptions` / `PersistFilter` | Tuning: which keys (`Exact` / `Prefix` / `All`), max age, debounce. |
 | `PersistError` / `PERSIST_VERSION` | Typed errors; the snapshot format version loaders check. |
@@ -103,23 +105,42 @@ For a one-shot snapshot without the driver, call `client.collect_persist_snapsho
 
 ## Restore on cold start
 
-The free `hydrate` function loads a snapshot and re-primes the live cache through the registered deserializers. Call it once during startup, before your views mount.
+Restore in two steps so no `&mut` is held across the load await. `load_persisted` loads and version-checks the snapshot with no client or `App` borrow, so it can run on the background executor while the app keeps working. `hydrate_with_snapshot` then applies that snapshot synchronously through the registered deserializers in a short `update_global` lease. Apply before arming `persist_with`, otherwise the priming writes count as cache mutations and can trigger a save-back of the data you just restored.
 
 ```rust
+use std::sync::Arc;
 use std::time::Duration;
-use gpui_query::client::{hydrate, PersistFilter};
 
-async fn example(client: &mut gpui_query::client::QueryClient, cx: &mut gpui::App) {
-    let persister = DbPersister;
-    match hydrate(client, &persister, &PersistFilter::All, Duration::from_secs(86_400), cx).await {
-        Ok(snapshot) => {
-            // Entries with a registered deserializer are already primed.
-            // `snapshot` is returned so you can do ad-hoc typed priming for the rest.
-        }
-        Err(e) => eprintln!("hydrate failed: {e}"),
-    }
+use gpui_query::client::{hydrate_with_snapshot, load_persisted, PersistFilter, QueryClient};
+
+fn example(cx: &mut gpui::App) {
+    let persister = Arc::new(DbPersister);
+    cx.spawn(async move |cx| {
+        let bg = cx.background_executor().clone();
+        let p2 = persister.clone();
+        let snapshot = bg.spawn(async move { load_persisted(&*p2).await }).await;
+        let snapshot = match snapshot {
+            Ok(snapshot) => snapshot,
+            Err(e) => {
+                eprintln!("hydrate failed: {e}");
+                return;
+            }
+        };
+        let _ = cx.update_global::<QueryClient, _>(|client, cx| {
+            hydrate_with_snapshot(
+                client,
+                &snapshot,
+                &PersistFilter::All,
+                Duration::from_secs(86_400),
+                cx,
+            )
+        });
+    })
+    .detach();
 }
 ```
+
+The combined `hydrate` function still exists and delegates over the pair. It is fine before the client becomes a global, but inside a running app prefer the split: `hydrate` holds `&mut QueryClient` and `&mut App` across the load await, so other `update_global` leases wait until the load finishes.
 
 Entries older than `max_age`, excluded by `filter`, or without a matching deserializer are skipped. A snapshot whose `version` does not match `PERSIST_VERSION` returns `PersistError::VersionMismatch`.
 
@@ -143,6 +164,8 @@ fn example(client: &QueryClient, cx: &mut gpui::App) {
 ```
 
 Each save is atomic and durable: it writes a sibling temp file, `fsync`s it (issuing `F_FULLFSYNC` on macOS), renames it over the target, and `fsync`s the parent directory on POSIX, so a crash mid-write never leaves a corrupt cache. Loading is tolerant: a missing file yields an empty snapshot, a corrupt file is logged and treated as empty, and a version mismatch surfaces as a typed `PersistError::VersionMismatch`.
+
+Loads are capped at 64 MiB by default. Override the cap with `FilePersister::json(path).with_max_load_bytes(n)`; a file over the cap fails the load with a typed error instead of being read unbounded. Newly created parent directories get mode `0o700` on Unix (pre-existing directories keep their mode), and the cache file itself stays owner-only. `FilePersister::in_cache_dir(app_name)` validates `app_name` as a single path component (not empty, no separators, no `..`, not absolute) and returns `PersistError::BadPath` otherwise.
 
 ## Opaque metadata (ETags, etc.)
 

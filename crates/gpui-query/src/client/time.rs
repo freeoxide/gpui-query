@@ -1,6 +1,7 @@
 /// A clock reading before the Unix epoch clamps to `0`, which GC treats as
 /// "ancient": the only effect of such a clock anomaly is that entries become
 /// immediately GC-eligible.
+#[inline]
 pub fn current_time_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

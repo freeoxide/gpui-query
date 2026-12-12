@@ -1,5 +1,3 @@
-//! Infinite query, mutation, and bulk operations on `QueryClient`.
-
 use std::any::TypeId;
 
 use gpui::{App, Entity};

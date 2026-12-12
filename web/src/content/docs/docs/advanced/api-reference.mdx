@@ -41,7 +41,7 @@ The `core` layer has no GPUI dependency. The data-carrying types are `Serialize 
 | `RequestId`       | struct | Monotonic per-resource request id.                 |
 | `QuerySignal`     | struct | Cooperative-cancellation signal handed to fetchers. |
 | `NetworkMode`     | enum   | `Online` (default) / `Always` / `OfflineFirst`. Forward compatibility only; network detection is not implemented yet. |
-| `RefetchTrigger`  | enum   | `Always` (default) / `IfStale` / `Never`. Inert config: focus/reconnect refetching is not implemented yet. |
+| `RefetchTrigger`  | enum   | `Always` (default) / `IfStale` / `Never`. `refetch_on_mount` is consumed by the query hooks; focus/reconnect refetching is not implemented yet. |
 | `FetchDirection`  | enum   | `ForwardOnly` (default) / `Bidirectional`. Pagination direction for infinite queries. |
 | `QueryTimestamp`  | struct | Milliseconds since the UNIX epoch, set from the application's clock via `from_millis`. |
 | `RequestGuard`    | struct | Single-use token moved into a `complete_*` call, enforcing accept-then-complete at the type level. |

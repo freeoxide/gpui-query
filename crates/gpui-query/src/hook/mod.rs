@@ -29,14 +29,7 @@ pub use mutation_hooks::{
     mutate, mutate_arc, mutate_by_ref, mutate_with_callbacks, use_mutation, use_mutation_state,
 };
 
-/// Milliseconds since the UNIX epoch; pre-epoch clocks clamp to `0` (treated as stale).
-#[inline]
-pub fn current_time_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
-}
+pub use crate::client::current_time_ms;
 
 /// Lets `use_mutation((), cx)` use the default options.
 impl From<()> for MutationOptions {

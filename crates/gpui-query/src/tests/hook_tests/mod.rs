@@ -1,3 +1,4 @@
+mod inert_api_tests;
 mod infinite_query_tests;
 mod mutation_tests;
 mod query_tests;

@@ -133,7 +133,7 @@ pub enum QueryBeginResult {
 - **`Normal`** (default) - respects the cache policy. Returns `CacheHit` if fresh.
 - **`Force`** - bypasses cache freshness. Always starts a new fetch. Still respects `IgnoreWhileLoading` if a request is already in flight.
 
-Use `Force` when a query's first fetch must bypass freshness checks. The hooks only fetch from `Idle`, so forcing a query that is already `Success` starts nothing. For pull-to-refresh or a manual reload button, drive the fetch yourself with `prepare_fetch_query` (below).
+Use `Force` when a query's mount fetch must bypass freshness checks. On a remount, `use_query` with `force()` fetches even a fresh `Success` entry (unless a fetch is already loading); without `force()`, the mount trigger and cache policy decide. For pull-to-refresh or a manual reload button, drive the fetch yourself with `prepare_fetch_query` (below).
 
 ```rust
 use gpui_query::{use_query, QueryKey, QueryOptions};
