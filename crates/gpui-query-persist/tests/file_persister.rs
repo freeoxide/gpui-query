@@ -348,6 +348,73 @@ fn file_persister_hostile_bincode_length_claims_yield_empty_snapshot() {
 }
 
 #[test]
+fn file_persister_bincode_at_exact_load_cap_still_loads() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("cache.bin");
+    let p = FilePersister::bincode(&path);
+
+    pollster::block_on(p.save(&sample_snapshot())).expect("save");
+
+    let len = std::fs::metadata(&path).expect("metadata").len();
+    let at_cap = FilePersister::bincode(&path).with_max_load_bytes(len);
+    let loaded = pollster::block_on(at_cap.load()).expect("load at exact cap");
+    assert_eq!(loaded.entries.len(), 1);
+    assert_eq!(loaded.version, PERSIST_VERSION);
+    let entry = loaded.entries.get("users::42").expect("entry present");
+    assert_eq!(entry.value, serde_json::json!({"name": "Alice"}));
+    assert_eq!(entry.cached_at, 1_700_000_000_000);
+}
+
+#[test]
+fn file_persister_bincode_lengths_over_load_cap_yield_empty_snapshot() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("cache.bin");
+
+    let map_count_claim = (1u64 << 40).to_le_bytes().to_vec();
+    let mut string_len_claim = 1u64.to_le_bytes().to_vec();
+    string_len_claim.extend_from_slice(&(1u64 << 40).to_le_bytes());
+
+    for (claim, bytes) in [
+        ("map count", map_count_claim),
+        ("string length", string_len_claim),
+    ] {
+        assert!(bytes.len() < 64, "hostile frame stays under 64 bytes");
+        std::fs::write(&path, &bytes).expect("write hostile frame");
+
+        let p = FilePersister::bincode(&path).with_max_load_bytes(1024);
+        let loaded = pollster::block_on(p.load()).expect("tolerant load");
+        assert!(
+            loaded.entries.is_empty(),
+            "hostile {claim} claim over cap -> empty snapshot"
+        );
+        assert_eq!(loaded.version, PERSIST_VERSION);
+    }
+}
+
+#[test]
+fn file_persister_bincode_extreme_load_caps_still_load() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("cache.bin");
+    let p = FilePersister::bincode(&path);
+
+    pollster::block_on(p.save(&sample_snapshot())).expect("save");
+
+    let unbounded = FilePersister::bincode(&path).with_max_load_bytes(u64::MAX);
+    let loaded = pollster::block_on(unbounded.load()).expect("load with unbounded cap");
+    assert_eq!(loaded.entries.len(), 1);
+    assert_eq!(loaded.version, PERSIST_VERSION);
+
+    std::fs::write(&path, b"").expect("write empty");
+    let zero = FilePersister::bincode(&path).with_max_load_bytes(0);
+    let loaded = pollster::block_on(zero.load()).expect("load empty with zero cap");
+    assert!(
+        loaded.entries.is_empty(),
+        "empty file with zero cap -> empty snapshot"
+    );
+    assert_eq!(loaded.version, PERSIST_VERSION);
+}
+
+#[test]
 fn file_persister_second_instance_overwrite_stays_parseable() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("cache.json");

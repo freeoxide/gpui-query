@@ -1,6 +1,6 @@
 use crate::core::{
-    QueryBeginResult, QueryFetchMode, QuerySignal, QueryStatus, QueryTimestamp, RequestGuard,
-    RequestId, RequestPolicy, RequestSequencer, request::MaybeRequestId,
+    CachePolicy, QueryBeginResult, QueryFetchMode, QuerySignal, QueryStatus, QueryTimestamp,
+    RequestGuard, RequestId, RequestPolicy, RequestSequencer, request::MaybeRequestId,
 };
 
 use super::QueryResource;
@@ -155,6 +155,20 @@ impl<T, E> QueryResource<T, E> {
         true
     }
 
+    /// No error value is recorded and current data is retained.
+    pub fn cancel_inflight(&mut self) -> bool {
+        if self.active_request_id.is_none() {
+            return false;
+        }
+        self.active_request_id = None;
+        self.status = QueryStatus::Cancelled;
+        if let Some(signal) = self.signal.take() {
+            signal.cancel();
+        }
+        self.cancelled_count = self.cancelled_count.saturating_add(1);
+        true
+    }
+
     pub fn mark_ignored_result(&mut self) {
         self.ignored_results = self.ignored_results.saturating_add(1);
     }
@@ -208,6 +222,18 @@ impl<T, E> QueryResource<T, E> {
     pub fn set_data(&mut self, data: T) {
         self.previous_data = self.data.take();
         self.data = Some(data);
+        self.data_epoch = self.data_epoch.saturating_add(1);
+    }
+
+    /// Primes persisted data as a settled success at its stored timestamp; callers must not use it while a fetch is in flight.
+    #[cfg_attr(not(feature = "persist"), allow(dead_code))]
+    pub(crate) fn hydrate_cached(&mut self, data: T, cached_at_ms: u64, policy: CachePolicy) {
+        self.previous_data = self.data.take();
+        self.data = Some(data);
+        self.status = QueryStatus::Success;
+        self.error = None;
+        self.last_updated_at = Some(QueryTimestamp::from(cached_at_ms));
+        self.cache_policy = policy;
         self.data_epoch = self.data_epoch.saturating_add(1);
     }
 

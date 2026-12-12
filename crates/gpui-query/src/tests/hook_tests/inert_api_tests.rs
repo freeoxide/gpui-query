@@ -315,6 +315,84 @@ fn test_refetch_on_mount_if_stale_refetches_failure(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn c1_failure_with_data_refetches_on_remount(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    let fetch_count = Arc::new(Mutex::new(0u32));
+    let fc = fetch_count.clone();
+    struct H {
+        entity: Entity<QueryResource<&'static str, QueryError>>,
+        _sub: gpui::Subscription,
+    }
+    let make_fetcher = {
+        let fc = fc.clone();
+        move |_signal: crate::core::QuerySignal| {
+            let fc = fc.clone();
+            async move {
+                let mut n = fc.lock().unwrap();
+                *n += 1;
+                if *n == 2 {
+                    Err::<&'static str, _>(QueryError::response("refetch failed"))
+                } else if *n == 1 {
+                    Ok::<_, QueryError>("first-data")
+                } else {
+                    Ok::<_, QueryError>("recovered-data")
+                }
+            }
+        }
+    };
+    let fetcher_first = make_fetcher.clone();
+    let harness = cx.new(|cx| {
+        let (entity, _sub) = use_query(
+            QueryOptions::new("c1-failure-remount")
+                .cache_policy(CachePolicy::Ttl { ttl_ms: 60_000 })
+                .retry_policy(RetryPolicy::no_retries()),
+            fetcher_first,
+            cx,
+        );
+        H { entity, _sub }
+    });
+    cx.run_until_parked();
+    let fetcher_second = make_fetcher.clone();
+    let harness2 = cx.new(|cx| {
+        let (entity, _sub) = use_query(
+            QueryOptions::new("c1-failure-remount")
+                .cache_policy(CachePolicy::Ttl { ttl_ms: 60_000 })
+                .retry_policy(RetryPolicy::no_retries())
+                .force(),
+            fetcher_second,
+            cx,
+        );
+        H { entity, _sub }
+    });
+    cx.run_until_parked();
+    let (status_after_failure, data_after_failure) = cx.update(|cx| {
+        let r = harness2.read(cx).entity.read(cx);
+        (r.status(), r.data().copied())
+    });
+    let fetcher_third = make_fetcher.clone();
+    let harness3 = cx.new(|cx| {
+        let (entity, _sub) = use_query(
+            QueryOptions::new("c1-failure-remount")
+                .cache_policy(CachePolicy::Ttl { ttl_ms: 60_000 })
+                .retry_policy(RetryPolicy::no_retries()),
+            fetcher_third,
+            cx,
+        );
+        H { entity, _sub }
+    });
+    cx.run_until_parked();
+    assert_eq!(status_after_failure, QueryStatus::Failure);
+    assert_eq!(data_after_failure, Some("first-data"));
+    cx.update(|cx| {
+        let r = harness3.read(cx).entity.read(cx);
+        assert_eq!(r.status(), QueryStatus::Success);
+        assert_eq!(r.data(), Some(&"recovered-data"));
+    });
+    assert_eq!(*fetch_count.lock().unwrap(), 3);
+    let _ = harness;
+}
+
+#[gpui::test]
 fn test_use_infinite_query_unbounded_remount_clears_max_pages(cx: &mut TestAppContext) {
     setup_query_client(cx);
 

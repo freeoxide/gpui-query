@@ -142,3 +142,111 @@ fn completion_does_not_cancel_signal() {
     let sig = r.signal().expect("signal persists after completion");
     assert!(!sig.is_cancelled(), "completion should not cancel signal");
 }
+
+#[test]
+fn c1_cancel_inflight_noop_when_idle() {
+    let mut r = resource();
+    assert!(!r.cancel_inflight());
+    assert_eq!(r.status(), QueryStatus::Idle);
+    assert_eq!(r.cancelled_count(), 0);
+    assert!(r.signal().is_none());
+}
+
+#[test]
+fn c1_cancel_inflight_terminal_state_and_late_completion_ignored() {
+    let mut r = resource();
+    let mut s = seq();
+    let (rid, _) = begin(&mut r, &mut s, 100);
+    let signal = r.signal().unwrap().clone();
+    assert!(r.cancel_inflight());
+    assert_eq!(r.status(), QueryStatus::Cancelled);
+    assert_eq!(r.active_request_id(), None);
+    assert!(!r.is_loading());
+    assert!(signal.is_cancelled());
+    assert!(r.signal().is_none());
+    assert_eq!(r.cancelled_count(), 1);
+    assert_eq!(r.ignored_results(), 0);
+    assert_eq!(r.error(), None);
+    assert!(!r.cancel_inflight());
+    assert_eq!(r.cancelled_count(), 1);
+    assert!(r.accept_current_request(rid).is_none());
+    assert_eq!(r.ignored_results(), 1);
+}
+
+#[test]
+fn c1_cancel_inflight_retains_data_and_is_not_fresh() {
+    let mut r = resource();
+    let mut s = seq();
+    let (rid, _) = begin(&mut r, &mut s, 100);
+    assert!(r.complete_current_success(rid, "cached", 200));
+    let result = r.begin_request(&mut s, 300, QueryFetchMode::Force);
+    assert!(matches!(result, QueryBeginResult::Started { .. }));
+    assert!(r.cancel_inflight());
+    assert_eq!(r.status(), QueryStatus::Cancelled);
+    assert_eq!(r.data(), Some(&"cached"));
+    assert_eq!(r.previous_data(), None);
+    assert!(!r.is_cache_fresh(300));
+    assert!(!r.should_short_circuit_cache(300));
+}
+
+#[test]
+fn c1_infinite_cancel_inflight_noop_when_idle() {
+    let mut r = InfiniteQueryResource::<Vec<&'static str>>::new(
+        QueryKey::from("c1-items"),
+        CachePolicy::Ttl { ttl_ms: 60_000 },
+        RequestPolicy::LatestWins,
+    );
+    assert!(!r.cancel_inflight());
+    assert_eq!(r.status(), QueryStatus::Idle);
+    assert_eq!(r.cancelled_count(), 0);
+}
+
+#[test]
+fn c1_infinite_cancel_inflight_without_pages_returns_to_idle() {
+    let mut r = InfiniteQueryResource::<Vec<&'static str>>::new(
+        QueryKey::from("c1-items"),
+        CachePolicy::Ttl { ttl_ms: 60_000 },
+        RequestPolicy::LatestWins,
+    );
+    let mut seq = RequestSequencer::new();
+    let rid = r.begin_fetch_next(&mut seq, 1_000).unwrap();
+    let signal = r.signal().unwrap().clone();
+    assert!(r.cancel_inflight());
+    assert_eq!(r.status(), QueryStatus::Idle);
+    assert_eq!(r.active_request_id(), None);
+    assert!(!r.is_loading());
+    assert!(!r.is_fetching_next_page());
+    assert_eq!(r.started_at_ms(), None);
+    assert!(signal.is_cancelled());
+    assert!(r.signal().is_none());
+    assert_eq!(r.cancelled_count(), 1);
+    assert_eq!(r.ignored_results(), 0);
+    assert!(!r.complete_page_success(rid, vec!["late"], true, true, 2_000));
+    assert_eq!(r.ignored_results(), 1);
+    assert_eq!(r.page_count(), 0);
+}
+
+#[test]
+fn c1_infinite_cancel_inflight_with_pages_returns_to_success() {
+    let mut r = InfiniteQueryResource::<Vec<&'static str>>::new(
+        QueryKey::from("c1-items"),
+        CachePolicy::Ttl { ttl_ms: 60_000 },
+        RequestPolicy::LatestWins,
+    );
+    let mut seq = RequestSequencer::new();
+    let rid = r.begin_fetch_next(&mut seq, 1_000).unwrap();
+    assert!(r.complete_page_success(rid, vec!["page1"], true, true, 2_000));
+    let rid2 = r.begin_fetch_next(&mut seq, 3_000).unwrap();
+    assert!(r.cancel_inflight());
+    assert_eq!(r.status(), QueryStatus::Success);
+    assert_eq!(r.active_request_id(), None);
+    assert!(!r.is_fetching_next_page());
+    assert_eq!(r.started_at_ms(), None);
+    assert_eq!(r.cancelled_count(), 1);
+    assert_eq!(r.page_count(), 1);
+    assert_eq!(r.first_page(), Some(&vec!["page1"]));
+    assert!(r.is_page_data_valid());
+    assert!(!r.complete_page_success(rid2, vec!["late"], true, true, 4_000));
+    assert_eq!(r.page_count(), 1);
+    assert_eq!(r.ignored_results(), 1);
+}

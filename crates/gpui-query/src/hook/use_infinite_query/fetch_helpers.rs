@@ -79,14 +79,18 @@ pub(super) fn spawn_page_fetch<T, E, C, F, Fut>(
         None
     };
 
-    let request_id = entity.update(cx, |resource, _| {
+    let request_id = entity.update(cx, |resource, cx| {
         let now_ms = current_time_ms();
-        match direction {
+        let request_id = match direction {
             PageDirection::Next => resource.begin_fetch_next_with_id(maybe_request_id, now_ms),
             PageDirection::Previous => {
                 resource.begin_fetch_previous_with_id(maybe_request_id, now_ms)
             }
+        };
+        if request_id.is_some() {
+            cx.notify();
         }
+        request_id
     });
 
     if let Some(request_id) = request_id {

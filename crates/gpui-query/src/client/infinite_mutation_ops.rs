@@ -35,6 +35,7 @@ impl QueryClient {
         request_policy: RequestPolicy,
         cx: &mut App,
     ) -> Entity<InfiniteQueryResource<T, E>> {
+        self.maybe_opportunistic_gc(cx);
         let type_id = TypeId::of::<(T, E)>();
         let bucket = self
             .infinite_buckets
@@ -42,9 +43,7 @@ impl QueryClient {
             .or_insert_with(|| Box::new(InfiniteQueryBucket::<T, E>::new()));
 
         let typed = Self::bucket_or_recreate(bucket, InfiniteQueryBucket::<T, E>::new);
-        let entity = typed.get_or_create(key.into(), cache_policy, request_policy, cx);
-        self.maybe_opportunistic_gc(cx);
-        entity
+        typed.get_or_create(key.into(), cache_policy, request_policy, cx)
     }
 
     pub fn infinite_query<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static>(
@@ -94,6 +93,7 @@ impl QueryClient {
         entity: &Entity<MutationResource<V, T, E>>,
         cx: &App,
     ) {
+        self.maybe_opportunistic_gc(cx);
         let type_id = TypeId::of::<(V, T, E)>();
         let bucket = self
             .mutation_buckets
@@ -103,7 +103,6 @@ impl QueryClient {
         let now_ms = crate::client::time::current_time_ms();
         let typed = Self::mutation_bucket_or_recreate::<V, T, E>(bucket);
         typed.insert(entity, now_ms, cx);
-        self.maybe_opportunistic_gc(cx);
     }
 
     pub fn all_mutations<
@@ -145,9 +144,8 @@ impl QueryClient {
         self.for_each_query_bucket_mut(|b| b.remove_matching(filter));
     }
 
-    /// Cancels matching in-flight requests with a
-    /// [`QueryError::cancelled`](crate::core::QueryError::cancelled) error;
-    /// TanStack `queryClient.cancelQueries()`.
+    /// Cancels matching in-flight requests; TanStack `queryClient.cancelQueries()`.
+    /// Regular queries move to `Cancelled` with data retained and no error recorded, while infinite queries clear their fetching direction and return to `Success` if pages exist or `Idle` otherwise. Late completions are ignored.
     pub fn cancel_queries(&mut self, filter: &QueryKeyFilter, cx: &mut App) {
         self.for_each_query_bucket_mut(|b| b.cancel_matching(filter, cx));
     }

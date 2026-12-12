@@ -36,8 +36,96 @@ fn test_cancel_queries_cancels_loading_requests(cx: &mut TestAppContext) {
                 signal.is_cancelled(),
                 "signal should be cancelled after cancel_queries"
             );
+            let resource = entity.read(cx);
+            assert_eq!(resource.status(), QueryStatus::Cancelled);
+            assert_eq!(resource.active_request_id(), None);
+            assert!(!resource.is_loading());
+            assert_eq!(resource.cancelled_count(), 1);
+            assert_eq!(resource.ignored_results(), 0);
+            assert_eq!(resource.data(), None);
         });
     });
+}
+
+#[gpui::test]
+fn c1_cancel_queries_terminal_state_retains_data(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            let key = QueryKey::from("c1_cancel_data");
+            let entity = client.resource::<String, QueryError>(key.clone(), cx);
+            entity.update(cx, |r, _| r.apply_success("kept".to_string(), 1_000));
+            let request_id = client
+                .next_request_id_for_key::<String, QueryError>(&key)
+                .expect("should get request id");
+            entity.update(cx, |r, _| {
+                let _ = r.begin_request_with_id(Some(request_id), 2_000, QueryFetchMode::Force);
+            });
+            let signal = entity.read(cx).signal().expect("signal").clone();
+            client.cancel_queries(&QueryKeyFilter::Exact(&key), cx);
+            let resource = entity.read(cx);
+            assert_eq!(resource.status(), QueryStatus::Cancelled);
+            assert_eq!(resource.active_request_id(), None);
+            assert!(!resource.is_loading());
+            assert!(signal.is_cancelled());
+            assert_eq!(resource.cancelled_count(), 1);
+            assert_eq!(resource.ignored_results(), 0);
+            assert_eq!(resource.data(), Some(&"kept".to_string()));
+            assert_eq!(resource.previous_data(), None);
+            assert!(resource.signal().is_none());
+        });
+    });
+}
+
+#[gpui::test]
+fn c1_cancel_queries_wakes_observer(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    use gpui::AppContext as _;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let key = QueryKey::from("c1_cancel_observer");
+    let (entity, dummy) = cx.update(|cx| {
+        let entity = cx.update_global::<QueryClient, _>(|client, cx| {
+            client.resource::<String, QueryError>(key.clone(), cx)
+        });
+        let dummy = cx.new(|_| DummyView);
+        (entity, dummy)
+    });
+    let observer = crate::client::QueryObserver::new(&entity);
+    let _dummy_sub = dummy
+        .update(cx, |_, cx| observer.observe(cx))
+        .expect("observer subscription");
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            let request_id = client
+                .next_request_id_for_key::<String, QueryError>(&key)
+                .expect("should get request id");
+            entity.update(cx, |r, _| {
+                let _ = r.begin_request_with_id(Some(request_id), 1_000, QueryFetchMode::Normal);
+            });
+        });
+    });
+    let hits = Arc::new(AtomicUsize::new(0));
+    let hits_for_observer = hits.clone();
+    let _notified = dummy.update(cx, |_, cx| {
+        cx.observe_self(move |_, _| {
+            hits_for_observer.fetch_add(1, Ordering::SeqCst);
+        })
+    });
+    cx.run_until_parked();
+    hits.store(0, Ordering::SeqCst);
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.cancel_queries(&QueryKeyFilter::Exact(&key), cx);
+        });
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        1,
+        "cancel_queries must notify so the dummy view observer wakes"
+    );
+    cx.update(|cx| assert_eq!(entity.read(cx).status(), QueryStatus::Cancelled));
 }
 
 #[gpui::test]

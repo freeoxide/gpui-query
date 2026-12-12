@@ -5,6 +5,10 @@ use crate::core::*;
 fn arb_cache_policy() -> impl Strategy<Value = CachePolicy> {
     prop_oneof![
         Just(CachePolicy::NoCache),
+        Just(CachePolicy::StaleWhileRevalidate {
+            ttl_ms: 0,
+            stale_ms: 0,
+        }),
         (any::<u64>()).prop_map(|ttl_ms| CachePolicy::Ttl { ttl_ms }),
         (any::<u64>(), any::<u64>()).prop_map(|(ttl_ms, stale_ms)| {
             CachePolicy::StaleWhileRevalidate { ttl_ms, stale_ms }
@@ -142,12 +146,12 @@ proptest! {
 
     #[test]
     fn swr_is_fresh_uses_ttl_only(
-        ttl_ms in any::<u64>(),
+        ttl_ms in prop_oneof![Just(0u64), any::<u64>()],
         stale_ms in any::<u64>(),
-        age_ms in any::<u64>(),
+        age_ms in prop_oneof![Just(0u64), any::<u64>()],
     ) {
         let policy = CachePolicy::StaleWhileRevalidate { ttl_ms, stale_ms };
-        let expected = age_ms <= ttl_ms;
+        let expected = ttl_ms > 0 && age_ms <= ttl_ms;
         prop_assert_eq!(policy.is_fresh(age_ms), expected);
     }
 
@@ -165,13 +169,13 @@ proptest! {
 
     #[test]
     fn swr_stale_serveable_window(
-        ttl_ms in any::<u64>(),
+        ttl_ms in prop_oneof![Just(0u64), any::<u64>()],
         stale_ms in any::<u64>(),
-        age_ms in any::<u64>(),
+        age_ms in prop_oneof![Just(0u64), any::<u64>()],
     ) {
         let policy = CachePolicy::StaleWhileRevalidate { ttl_ms, stale_ms };
         let total = ttl_ms.saturating_add(stale_ms);
-        let expected = age_ms > ttl_ms && age_ms <= total;
+        let expected = stale_ms > 0 && age_ms <= total && (age_ms > ttl_ms || ttl_ms == 0);
         prop_assert_eq!(policy.is_stale_but_serveable(age_ms), expected);
     }
 

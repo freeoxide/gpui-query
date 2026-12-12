@@ -55,6 +55,28 @@ fn ignore_while_loading_with_swr_still_serves_stale() {
 }
 
 #[test]
+fn c1_failure_with_data_is_not_fresh_and_refetches() {
+    let mut r = QueryResource::new(
+        "c1-failure-fresh",
+        CachePolicy::Ttl { ttl_ms: 60_000 },
+        RequestPolicy::LatestWins,
+    );
+    let mut seq = test_sequencer();
+    seed_data(&mut r, "cached", 0);
+    let rid = match r.begin_request(&mut seq, 61_000, QueryFetchMode::Force) {
+        QueryBeginResult::Started { request_id, .. } => request_id,
+        other => panic!("expected Started for refetch, got {other:?}"),
+    };
+    assert!(r.complete_current_failure(rid, "refetch failed", 61_000));
+    assert_eq!(r.status(), QueryStatus::Failure);
+    assert_eq!(r.data(), Some(&"cached"));
+    assert!(!r.is_cache_fresh(62_000));
+    assert!(!r.should_short_circuit_cache(62_000));
+    let result = r.begin_request(&mut seq, 62_000, QueryFetchMode::Normal);
+    assert!(matches!(result, QueryBeginResult::Started { .. }));
+}
+
+#[test]
 fn record_cache_hit_transitions_to_success() {
     let mut r = ttl_resource();
     seed_data(&mut r, "data", STORED_AT_MS);

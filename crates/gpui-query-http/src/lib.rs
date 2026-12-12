@@ -44,7 +44,7 @@ pub struct CacheMeta {
     pub etag: Option<String>,
     /// Sent as `If-Modified-Since` on revalidation.
     pub last_modified: Option<String>,
-    /// When the entry was stored; freshness is measured from here.
+    /// Response time minus the response's age on arrival; freshness is measured from here.
     pub stored_at: std::time::SystemTime,
     /// Freshness window, from the policy's TTL.
     pub fresh_for: Duration,
@@ -70,6 +70,9 @@ pub enum ParseError {
 /// first occurrence (§4.2.1), over-large delta-seconds saturate (§1.2.2),
 /// malformed values error as [`ParseError`].
 pub fn cache_policy_from_headers(headers: &HeaderMap) -> Result<CachePolicy, ParseError> {
+    if cache_control_forbids_reuse(headers) {
+        return Ok(CachePolicy::NoCache);
+    }
     // Option<Result>: first occurrence wins; errors surface only after the scan.
     let mut s_maxage: Option<Result<u64, ParseError>> = None;
     let mut max_age: Option<Result<u64, ParseError>> = None;
@@ -88,9 +91,6 @@ pub fn cache_policy_from_headers(headers: &HeaderMap) -> Result<CachePolicy, Par
                 Some((n, v)) => (n.trim(), Some(v.trim().trim_matches('"'))),
                 None => (directive, None),
             };
-            if name.eq_ignore_ascii_case("no-store") || name.eq_ignore_ascii_case("no-cache") {
-                return Ok(CachePolicy::NoCache);
-            }
             let is_swr = name.eq_ignore_ascii_case("stale-while-revalidate");
             let slot = if is_swr {
                 Some(&mut swr)
@@ -124,6 +124,28 @@ pub fn cache_policy_from_headers(headers: &HeaderMap) -> Result<CachePolicy, Par
         }),
         (None, _) => Ok(CachePolicy::NoCache),
     }
+}
+
+pub(crate) fn cache_control_forbids_reuse(headers: &HeaderMap) -> bool {
+    for value in headers.get_all(http::header::CACHE_CONTROL).iter() {
+        let Ok(raw) = value.to_str() else {
+            continue;
+        };
+        for directive in split_cache_directives(raw) {
+            let directive = directive.trim();
+            if directive.is_empty() {
+                continue;
+            }
+            let name = match directive.split_once('=') {
+                Some((n, _)) => n.trim(),
+                None => directive,
+            };
+            if name.eq_ignore_ascii_case("no-store") || name.eq_ignore_ascii_case("no-cache") {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 // Splits a `Cache-Control` value on commas outside quoted-strings, so a

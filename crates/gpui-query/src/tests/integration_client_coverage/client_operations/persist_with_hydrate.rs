@@ -307,8 +307,8 @@ fn test_hydrate_rebuilds_multi_segment_keys(cx: &mut TestAppContext) {
             let data = client.get_query_data::<String, QueryError>(&key, cx);
             assert_eq!(
                 data,
-                Some("post-data".to_string()),
-                "Exact must match the reconstructed segments"
+                Some("sentinel".to_string()),
+                "hydrate must not overwrite data already held in memory"
             );
         });
     });
@@ -1000,7 +1000,7 @@ fn hydrate_primed_value_reaches_mounted_use_query_observer(cx: &mut TestAppConte
     });
     assert!(
         hits.load(Ordering::SeqCst) >= 1,
-        "hydrate priming via set_query_data must re-render a mounted use_query consumer"
+        "hydrate priming must re-render a mounted use_query consumer"
     );
 }
 
@@ -1936,6 +1936,6 @@ fn hydrate_with_snapshot_primes_and_notifies_mounted_observer(cx: &mut TestAppCo
     });
     assert!(
         hits.load(Ordering::SeqCst) >= 1,
-        "hydrate_with_snapshot priming via set_query_data must re-render a mounted use_query consumer"
+        "hydrate_with_snapshot priming must re-render a mounted use_query consumer"
     );
 }

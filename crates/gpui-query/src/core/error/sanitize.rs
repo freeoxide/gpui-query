@@ -134,6 +134,10 @@ fn redact_tokens(input: Cow<'_, str>) -> Cow<'_, str> {
     result.into()
 }
 
+fn is_token_quote(c: char) -> bool {
+    matches!(c, '"' | '\'' | '`')
+}
+
 fn is_token_separator_ws(c: char) -> bool {
     c.is_whitespace()
         || c.is_control()
@@ -143,9 +147,8 @@ fn is_token_separator_ws(c: char) -> bool {
         )
 }
 
-/// Grammar `keyword [ws|:|=]* token`; `token` requires at least one `:`/`=` in
-/// the run while `bearer` accepts any. Returns (verbatim prefix end, resume
-/// index past the redacted token).
+/// Grammar `keyword [quote] [ws|:|=]* [quote] token`; `token` requires a
+/// `:`/`=` in the run while `bearer` accepts any. Quoted values resume at the closing quote.
 fn try_match_token(chars: &[char], lower: &[char], i: usize) -> Option<(usize, usize)> {
     let (keyword_len, sep_required) = if lower_matches_at(lower, i, "bearer") {
         (6, false)
@@ -156,6 +159,9 @@ fn try_match_token(chars: &[char], lower: &[char], i: usize) -> Option<(usize, u
     };
     let len = chars.len();
     let mut j = i + keyword_len;
+    if j < len && is_token_quote(chars[j]) {
+        j += 1;
+    }
     let mut saw_ws = false;
     let mut saw_sep = false;
     while j < len {
@@ -173,7 +179,24 @@ fn try_match_token(chars: &[char], lower: &[char], i: usize) -> Option<(usize, u
         return None;
     }
 
+    let opening_quote = if j < len && is_token_quote(chars[j]) {
+        let quote = chars[j];
+        j += 1;
+        Some(quote)
+    } else {
+        None
+    };
     let verbatim_end = j;
+    if let Some(quote) = opening_quote {
+        let value_start = j;
+        while j < len && chars[j] != quote {
+            j += 1;
+        }
+        if j == value_start {
+            return None;
+        }
+        return Some((verbatim_end, j));
+    }
     while j < len && !is_token_separator_ws(chars[j]) {
         j += 1;
     }
@@ -270,15 +293,16 @@ fn try_match_email(chars: &[char], start: usize) -> Option<usize> {
         .rev()
         .find(|&j| chars[j] == '.')
         .unwrap_or(at);
-    let prev_label_all_digits = dot_pos > at
+    let tld = &chars[dot_pos + 1..domain_end];
+    let reject_numeric_prev_label = dot_pos > at
+        && !tld.iter().all(|c| c.is_ascii_alphabetic())
         && chars[at + 1..dot_pos]
             .iter()
             .rev()
             .take_while(|c| **c != '.')
             .all(|c| c.is_ascii_digit());
-    let tld = &chars[dot_pos + 1..domain_end];
     let letters = tld.iter().filter(|c| c.is_alphabetic()).count();
-    if !prev_label_all_digits
+    if !reject_numeric_prev_label
         && tld.len() >= 2
         && tld.iter().all(|c| c.is_alphanumeric() || *c == '-')
         && tld[0].is_alphanumeric()

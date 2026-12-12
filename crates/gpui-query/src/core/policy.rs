@@ -7,15 +7,12 @@ use super::{QueryStatus, RequestId};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CachePolicy {
     NoCache,
-    /// `ttl_ms = 0` behaves like `NoCache` (data is only "fresh" at the
-    /// instant it is stored); only `debug_assert`ed, not validated in release.
+    /// `ttl_ms = 0` is fresh only at age 0, as with HTTP `max-age=0`.
     Ttl {
         ttl_ms: u64,
     },
-    /// Fresh within `ttl_ms`; between `ttl_ms` and `ttl_ms + stale_ms` the
-    /// stale data is served and a background revalidation is triggered; past
-    /// that, a normal fetch runs. Zero values degenerate as in [`Ttl`](Self::Ttl);
-    /// only `debug_assert`ed, not validated in release.
+    /// `ttl_ms = 0` is stale immediately and serves stale data while revalidating,
+    /// except `stale_ms = 0`, which never serves stale and is expired at every age.
     StaleWhileRevalidate {
         ttl_ms: u64,
         stale_ms: u64,
@@ -57,50 +54,48 @@ impl CachePolicy {
         }
     }
 
-    /// TTL + stale, saturating on overflow: the maximum age at which data can
-    /// still be served under this policy.
+    /// TTL + stale, saturating on overflow. The one exception to reading this as
+    /// the last servable age is `StaleWhileRevalidate { ttl_ms: 0, stale_ms: 0 }`,
+    /// which reports `Some(0)` here but is expired at every age (see `is_expired`).
     pub fn total_valid_ms(self) -> Option<u64> {
         match self {
             Self::NoCache => None,
-            Self::Ttl { ttl_ms } => {
-                debug_assert!(
-                    ttl_ms > 0,
-                    "CachePolicy::Ttl with ttl_ms=0 behaves like NoCache"
-                );
-                Some(ttl_ms)
-            }
+            Self::Ttl { ttl_ms } => Some(ttl_ms),
             Self::StaleWhileRevalidate { ttl_ms, stale_ms } => {
-                debug_assert!(
-                    ttl_ms > 0,
-                    "CachePolicy::StaleWhileRevalidate with ttl_ms=0 behaves like NoCache"
-                );
-                debug_assert!(
-                    stale_ms > 0,
-                    "CachePolicy::StaleWhileRevalidate with stale_ms=0 degenerates to Ttl-only behavior"
-                );
                 Some(ttl_ms.saturating_add(stale_ms))
             }
         }
     }
 
     pub fn is_fresh(self, age_ms: u64) -> bool {
-        self.ttl_ms().is_some_and(|ttl| age_ms <= ttl)
+        match self {
+            Self::NoCache => false,
+            Self::Ttl { ttl_ms } => age_ms <= ttl_ms,
+            Self::StaleWhileRevalidate { ttl_ms, .. } => ttl_ms > 0 && age_ms <= ttl_ms,
+        }
     }
 
     pub fn is_stale_but_serveable(self, age_ms: u64) -> bool {
         match self {
             Self::StaleWhileRevalidate { ttl_ms, stale_ms } => {
                 let total = ttl_ms.saturating_add(stale_ms);
-                age_ms > ttl_ms && age_ms <= total
+                stale_ms > 0 && age_ms <= total && (age_ms > ttl_ms || ttl_ms == 0)
             }
             _ => false,
         }
     }
 
     pub fn is_expired(self, age_ms: u64) -> bool {
-        self.total_valid_ms()
-            .map(|total| age_ms > total)
-            .unwrap_or(true)
+        match self {
+            Self::StaleWhileRevalidate {
+                ttl_ms: 0,
+                stale_ms: 0,
+            } => true,
+            _ => self
+                .total_valid_ms()
+                .map(|total| age_ms > total)
+                .unwrap_or(true),
+        }
     }
 }
 

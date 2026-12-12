@@ -156,6 +156,12 @@ impl QueryClient {
         self.gc_with_time(now_ms, cx);
     }
 
+    #[cfg(all(test, feature = "hook"))]
+    pub(crate) fn set_gc_counters_for_test(&mut self, op_count: u64, last_gc_ms: u64) {
+        self.op_count = op_count;
+        self.last_gc_ms = last_gc_ms;
+    }
+
     pub fn resource<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static>(
         &mut self,
         key: impl Into<QueryKey>,
@@ -179,6 +185,7 @@ impl QueryClient {
         request_policy: RequestPolicy,
         cx: &mut App,
     ) -> Entity<QueryResource<T, E>> {
+        self.maybe_opportunistic_gc(cx);
         let type_id = TypeId::of::<(T, E)>();
         let bucket = self
             .buckets
@@ -186,9 +193,7 @@ impl QueryClient {
             .or_insert_with(|| Box::new(QueryBucket::<T, E>::new()));
 
         let typed = Self::bucket_or_recreate(bucket, QueryBucket::<T, E>::new);
-        let entity = typed.get_or_create(key.into(), cache_policy, request_policy, cx);
-        self.maybe_opportunistic_gc(cx);
-        entity
+        typed.get_or_create(key.into(), cache_policy, request_policy, cx)
     }
 
     /// Mints the request id in the same bucket lookup, skipping a second
@@ -203,6 +208,7 @@ impl QueryClient {
         request_policy: RequestPolicy,
         cx: &mut App,
     ) -> (Entity<QueryResource<T, E>>, crate::core::RequestId) {
+        self.maybe_opportunistic_gc(cx);
         let type_id = TypeId::of::<(T, E)>();
         let bucket = self
             .buckets
@@ -211,7 +217,6 @@ impl QueryClient {
         let typed = Self::bucket_or_recreate(bucket, QueryBucket::<T, E>::new);
         let (entity, request_id) =
             typed.get_or_create_with_request_id(key.into(), cache_policy, request_policy, cx);
-        self.maybe_opportunistic_gc(cx);
         (entity, request_id)
     }
 
@@ -320,5 +325,41 @@ impl QueryClient {
             #[cfg(feature = "persist")]
             cx.default_global::<crate::client::CacheMutation>();
         });
+    }
+
+    /// Primes one entry from disk unless a fetch is in flight or memory already holds data.
+    #[cfg(feature = "persist")]
+    pub(crate) fn hydrate_query_data<
+        T: Clone + Send + Sync + 'static,
+        E: Clone + Send + Sync + 'static,
+    >(
+        &mut self,
+        key: impl Into<QueryKey>,
+        data: T,
+        entry: &crate::client::persist::PersistedEntry,
+        cx: &mut App,
+    ) {
+        let key = key.into();
+        let entity = match self.query::<T, E>(&key) {
+            Some(entity) => {
+                let skip = entity.read_with(cx, |resource, _| {
+                    resource.is_loading()
+                        || resource.active_request_id().is_some()
+                        || resource.has_data()
+                });
+                if skip {
+                    return;
+                }
+                entity
+            }
+            None => self.resource::<T, E>(key.clone(), cx),
+        };
+        entity.update(cx, |resource, cx| {
+            resource.hydrate_cached(data, entry.cached_at, entry.cache_policy);
+            cx.notify();
+        });
+        if let Some(meta) = &entry.meta {
+            self.record_meta(key, meta.clone());
+        }
     }
 }

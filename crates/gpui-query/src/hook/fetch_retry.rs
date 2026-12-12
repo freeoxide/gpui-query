@@ -70,7 +70,7 @@ where
         None
     };
 
-    entity.update(cx, |resource, _cx| {
+    entity.update(cx, |resource, cx| {
         let active_before = resource.active_request_id();
         match resource.begin_request_with_id(maybe_request_id, now_ms, fetch_mode) {
             // IgnoreWhileLoading hands back the still-active id unminted;
@@ -83,6 +83,7 @@ where
             QueryBeginResult::Started { request_id, .. }
             | QueryBeginResult::StaleCacheHit { request_id, .. } => {
                 let signal = resource.signal().cloned();
+                cx.notify();
                 (Some(request_id), signal)
             }
             QueryBeginResult::CacheHit | QueryBeginResult::IgnoredWhileLoading { .. } => {
@@ -132,7 +133,9 @@ async fn run_query_retry_loop<T, E, Out, F, Fut>(
                         #[cfg(feature = "persist")]
                         cx.default_global::<crate::client::CacheMutation>();
                         #[cfg(feature = "persist")]
-                        if let Some(meta) = parts.meta {
+                        if let Some(meta) = parts.meta
+                            && cx.has_global::<QueryClient>()
+                        {
                             let key = resource.key().clone();
                             cx.update_global::<QueryClient, _>(|client, _| {
                                 client.record_meta(key, meta);
@@ -143,6 +146,15 @@ async fn run_query_retry_loop<T, E, Out, F, Fut>(
                 return;
             }
             Err(error) => {
+                let still_current = {
+                    let Some(e) = entity.upgrade() else {
+                        return;
+                    };
+                    read_entity(&e, cx, |r, _| r.is_current_request(request_id)).unwrap_or(false)
+                };
+                if !still_current {
+                    return;
+                }
                 if retry_policy.should_retry(attempt) {
                     let delay_ms = retry_policy.delay_for_attempt(attempt);
                     attempt += 1;

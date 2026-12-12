@@ -1,3 +1,5 @@
+use std::any::TypeId;
+
 use gpui::{AppContext as _, BorrowAppContext as _, TestAppContext};
 
 use crate::client::{QueryBucket, QueryClient};
@@ -506,5 +508,210 @@ fn test_evict_oldest_drains_loading_overshoot_back_to_max_entries(cx: &mut TestA
                 .entries
                 .contains_key(&QueryKey::from("drain_e"))
         );
+    });
+}
+
+#[gpui::test]
+fn test_evict_oldest_drains_settled_overshoot_without_gc_or_refresh(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let mut bucket = QueryBucket::<String, QueryError>::new();
+        bucket.inner.max_entries = 2;
+        let mut entities = Vec::new();
+        for key in ["settle_a", "settle_b", "settle_c", "settle_d"] {
+            let entity = create_evict_entry(&mut bucket, key, cx);
+            let mut seq = RequestSequencer::new();
+            entity.update(cx, |r, _| {
+                let _ = begin_request_id(r, &mut seq, 1_000, QueryFetchMode::Normal);
+            });
+            entities.push(entity);
+        }
+        assert_eq!(bucket.inner.entries.len(), 4);
+        for (entity, now_ms) in entities[..3].iter().zip([1_000, 2_000, 3_000]) {
+            entity.update(cx, |r, _| r.apply_success("data".to_string(), now_ms));
+        }
+        let _extra = create_evict_entry(&mut bucket, "settle_e", cx);
+        assert_eq!(bucket.inner.entries.len(), 2);
+        for key in ["settle_a", "settle_b", "settle_c"] {
+            assert!(!bucket.inner.entries.contains_key(&QueryKey::from(key)));
+        }
+        assert!(
+            bucket
+                .inner
+                .entries
+                .contains_key(&QueryKey::from("settle_d"))
+        );
+        assert!(
+            bucket
+                .inner
+                .entries
+                .contains_key(&QueryKey::from("settle_e"))
+        );
+    });
+}
+
+#[gpui::test]
+fn test_query_client_with_gc_time_zero_drains_settled_overshoot(cx: &mut TestAppContext) {
+    setup_query_client_with_gc(cx, 0);
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            let mut bucket = QueryBucket::<String, QueryError>::new();
+            bucket.inner.max_entries = 2;
+            client
+                .buckets
+                .insert(TypeId::of::<(String, QueryError)>(), Box::new(bucket));
+            let mut entities = Vec::new();
+            for key in ["client_a", "client_b", "client_c", "client_d"] {
+                let entity = client.resource_with_policies::<String, QueryError>(
+                    QueryKey::from(key),
+                    CachePolicy::Ttl { ttl_ms: 60_000 },
+                    RequestPolicy::LatestWins,
+                    cx,
+                );
+                let mut seq = RequestSequencer::new();
+                entity.update(cx, |r, _| {
+                    let _ = begin_request_id(r, &mut seq, 1_000, QueryFetchMode::Normal);
+                });
+                entities.push(entity);
+            }
+            assert_eq!(client.all_queries::<String, QueryError>().len(), 4);
+            for (entity, now_ms) in entities[..3].iter().zip([1_000, 2_000, 3_000]) {
+                entity.update(cx, |r, _| r.apply_success("data".to_string(), now_ms));
+            }
+            let extra = client.resource_with_policies::<String, QueryError>(
+                QueryKey::from("client_e"),
+                CachePolicy::Ttl { ttl_ms: 60_000 },
+                RequestPolicy::LatestWins,
+                cx,
+            );
+            assert_eq!(client.all_queries::<String, QueryError>().len(), 2);
+            for key in ["client_a", "client_b", "client_c"] {
+                assert!(
+                    client
+                        .query::<String, QueryError>(&QueryKey::from(key))
+                        .is_none()
+                );
+            }
+            let tracked: Vec<_> = client
+                .all_queries::<String, QueryError>()
+                .iter()
+                .map(|e| e.entity_id())
+                .collect();
+            assert!(tracked.contains(&entities[3].entity_id()));
+            assert!(tracked.contains(&extra.entity_id()));
+        });
+    });
+}
+
+#[gpui::test]
+fn test_evict_oldest_keeps_most_recent_completion_behind_stale_mirror(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let mut bucket = QueryBucket::<String, QueryError>::new();
+        bucket.inner.max_entries = 2;
+        let a = create_evict_entry(&mut bucket, "stale_a", cx);
+        stamp_and_refresh(&mut bucket, &a, "stale_a", 2_000, cx);
+        let b = create_evict_entry(&mut bucket, "stale_b", cx);
+        stamp_and_refresh(&mut bucket, &b, "stale_b", 1_000, cx);
+        b.update(cx, |r, _| r.apply_success("data".to_string(), 5_000));
+        let _c = create_evict_entry(&mut bucket, "stale_c", cx);
+        assert!(
+            !bucket
+                .inner
+                .entries
+                .contains_key(&QueryKey::from("stale_a"))
+        );
+        assert!(
+            bucket
+                .inner
+                .entries
+                .contains_key(&QueryKey::from("stale_b"))
+        );
+        assert!(
+            bucket
+                .inner
+                .entries
+                .contains_key(&QueryKey::from("stale_c"))
+        );
+    });
+}
+
+#[gpui::test]
+fn test_resource_with_policies_returns_tracked_entity_when_sweep_evicts_expired_entry(
+    cx: &mut TestAppContext,
+) {
+    setup_query_client_with_gc(cx, 1_000);
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            let key = QueryKey::from("sweep_before_return");
+            let entity = client.resource_with_policies::<String, QueryError>(
+                key.clone(),
+                CachePolicy::Ttl { ttl_ms: 60_000 },
+                RequestPolicy::LatestWins,
+                cx,
+            );
+            entity.update(cx, |r, _| r.apply_success("data".to_string(), 1_000));
+            let expired_id = entity.entity_id();
+            let now_ms = crate::client::current_time_ms();
+            client.set_gc_counters_for_test(63, now_ms.saturating_sub(2_000));
+            let returned = client.resource_with_policies::<String, QueryError>(
+                key.clone(),
+                CachePolicy::Ttl { ttl_ms: 60_000 },
+                RequestPolicy::LatestWins,
+                cx,
+            );
+            let tracked = client
+                .query::<String, QueryError>(&key)
+                .expect("entity returned after a sweep must still be tracked by the bucket");
+            assert_eq!(tracked.entity_id(), returned.entity_id());
+            assert!(
+                client
+                    .all_queries::<String, QueryError>()
+                    .iter()
+                    .any(|e| e.entity_id() == returned.entity_id())
+            );
+            assert_ne!(returned.entity_id(), expired_id);
+        });
+    });
+}
+
+#[gpui::test]
+fn test_infinite_resource_with_policies_returns_tracked_entity_when_sweep_evicts_expired_entry(
+    cx: &mut TestAppContext,
+) {
+    setup_query_client_with_gc(cx, 1_000);
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            let key = QueryKey::from("inf_sweep_before_return");
+            let entity = client.infinite_resource_with_policies::<String, QueryError>(
+                key.clone(),
+                CachePolicy::Ttl { ttl_ms: 60_000 },
+                RequestPolicy::LatestWins,
+                cx,
+            );
+            entity.update(cx, |r, _| {
+                let mut seq = RequestSequencer::new();
+                let id = r.begin_fetch_next(&mut seq, 1_000).expect("begin fetch");
+                r.complete_page_success(id, "page0".to_string(), false, true, 1_000);
+            });
+            let expired_id = entity.entity_id();
+            let now_ms = crate::client::current_time_ms();
+            client.set_gc_counters_for_test(63, now_ms.saturating_sub(2_000));
+            let returned = client.infinite_resource_with_policies::<String, QueryError>(
+                key.clone(),
+                CachePolicy::Ttl { ttl_ms: 60_000 },
+                RequestPolicy::LatestWins,
+                cx,
+            );
+            let tracked = client
+                .infinite_query::<String, QueryError>(&key)
+                .expect("entity returned after a sweep must still be tracked by the bucket");
+            assert_eq!(tracked.entity_id(), returned.entity_id());
+            assert!(
+                client
+                    .all_infinite_queries::<String, QueryError>()
+                    .iter()
+                    .any(|e| e.entity_id() == returned.entity_id())
+            );
+            assert_ne!(returned.entity_id(), expired_id);
+        });
     });
 }
