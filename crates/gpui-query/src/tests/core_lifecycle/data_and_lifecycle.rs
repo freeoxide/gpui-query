@@ -177,6 +177,44 @@ fn full_lifecycle_round_trip() {
 }
 
 #[test]
+fn hydrate_cached_primes_success_with_stored_timestamp_and_policy() {
+    let mut r = resource();
+    let mut s = seq();
+    let (rid, _) = begin(&mut r, &mut s, 100);
+    assert!(r.complete_current_failure(rid, QueryError::response("boom"), 200));
+    let epoch_before = r.data_epoch();
+    let policy = CachePolicy::Ttl { ttl_ms: 3_600_000 };
+
+    r.hydrate_cached("disk", 150, policy);
+
+    assert_eq!(r.status(), QueryStatus::Success);
+    assert_eq!(r.data(), Some(&"disk"));
+    assert_eq!(r.error(), None);
+    assert_eq!(r.last_updated_at_ms(), Some(150));
+    assert_eq!(r.cache_policy(), policy);
+    assert_eq!(r.cache_age_ms(1_150), Some(1_000));
+    assert!(r.is_cache_fresh(1_150));
+    assert_eq!(r.previous_data(), None);
+    assert_eq!(r.data_epoch(), epoch_before + 1);
+}
+
+#[test]
+fn hydrate_cached_moves_existing_data_to_previous_data() {
+    let mut r = resource();
+    let mut s = seq();
+    let (rid, _) = begin(&mut r, &mut s, 100);
+    assert!(r.complete_current_success(rid, "v1", 200));
+
+    r.hydrate_cached("v2", 150, CachePolicy::NoCache);
+
+    assert_eq!(r.data(), Some(&"v2"));
+    assert_eq!(r.previous_data(), Some(&"v1"));
+    assert_eq!(r.status(), QueryStatus::Success);
+    assert_eq!(r.cache_policy(), CachePolicy::NoCache);
+    assert!(!r.is_cache_fresh(150));
+}
+
+#[test]
 fn data_epoch_counts_writes_not_value_changes() {
     let mut r = resource();
     assert_eq!(r.data_epoch(), 0);
