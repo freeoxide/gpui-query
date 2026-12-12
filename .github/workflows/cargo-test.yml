@@ -20,12 +20,14 @@ on:
       - "crates/**"
       - "Cargo.toml"
       - ".github/workflows/**"
+      - ".github/scripts/**"
       - "justfile"
   pull_request:
     paths:
       - "crates/**"
       - "Cargo.toml"
       - ".github/workflows/**"
+      - ".github/scripts/**"
       - "justfile"
 
 concurrency:
