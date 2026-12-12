@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-/// Inert config: focus/reconnect refetching is not implemented yet, so this
-/// is stored but never acted on.
+/// `QueryOptions::refetch_on_mount` consumes this trigger; `refetch_on_window_focus`
+/// and `refetch_on_reconnect` remain reserved.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RefetchTrigger {
     #[default]

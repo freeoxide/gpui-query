@@ -185,6 +185,7 @@ where
     Fut: std::future::Future<Output = Result<T, E>> + Send + 'static,
 {
     let opts = options.into();
+    let retry_policy = opts.retry_policy.clone();
     let should_fetch_on_mount = match opts.refetch_on_mount {
         RefetchTrigger::Never => opts.force_fetch,
         RefetchTrigger::IfStale | RefetchTrigger::Always => true,
@@ -196,6 +197,7 @@ where
     };
     let (entity, subscription) =
         use_query_manual(opts.key, opts.cache_policy, opts.request_policy, cx);
+    entity.update(cx, |r, _| r.set_retry_policy(retry_policy));
     if should_fetch_on_mount && entity.read_with(cx, |r, _| !r.status().is_loading()) {
         spawn_retry_fetch(&entity, fetcher, cx, fetch_mode);
     }

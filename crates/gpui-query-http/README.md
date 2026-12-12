@@ -72,7 +72,7 @@ async fn example() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 }
 ```
 
-Pass request headers when responses vary on them. `fetch` sends no selecting headers, so it only matches variants stored that way; `fetch_with_headers` selects the variant whose `Vary` values match and forwards the headers to the backend:
+Pass request headers when responses vary on them. `fetch` sends no selecting headers, so it only matches variants stored that way; `fetch_with_headers` selects the variant whose `Vary` values match and forwards the headers to the backend. Caller-supplied `If-None-Match` and `If-Modified-Since` headers are stripped before sending because the cache owns revalidation, and only the cache's own conditionals are inserted:
 
 ```rust,no_run
 use gpui_query_http::{HttpCache, ReqwestBackend};
@@ -93,7 +93,7 @@ async fn example() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 The crate compiles for `wasm32-unknown-unknown` with the default feature set and with the `reqwest` feature; the same feature flags work on both targets. On wasm, `ReqwestBackend` runs on reqwest's browser-fetch backend and TLS is the browser's job. The `rustls-tls` feature that `reqwest` enables for native use is inert there, so it is harmless to leave on.
 
-For custom backends, `HttpBackend::fetch` bounds its returned future with `MaybeSend` (exported at the crate root) instead of `Send`. On native targets `MaybeSend` is exactly `Send`, so an existing impl written with `+ Send` keeps compiling unchanged. Use `+ MaybeSend` only when a backend must compile on both native and wasm: browser-fetch futures on `wasm32` (reqwest's included) hold JS values and are therefore `!Send`, so a `+ Send` bound would not compile there. Backends that can send arbitrary request headers should override `HttpBackend::fetch_with_headers` to forward them; the trait default delegates to `fetch` and drops them.
+For custom backends, `HttpBackend::fetch` bounds its returned future with `MaybeSend` (exported at the crate root) instead of `Send`. On native targets `MaybeSend` is exactly `Send`, so an existing impl written with `+ Send` keeps compiling unchanged. Use `+ MaybeSend` only when a backend must compile on both native and wasm: browser-fetch futures on `wasm32` (reqwest's included) hold JS values and are therefore `!Send`, so a `+ Send` bound would not compile there. Backends that can send arbitrary request headers should override `HttpBackend::fetch_with_headers` to forward them and return `true` from `forwards_request_headers`; the trait default delegates to `fetch`, drops them, and keeps the default `false`. When a backend reports `false` and the request carries headers, the cache declines to store a `Vary` response (and evicts the variant on a `304` that updates `Vary`), returning `CachePolicy::NoCache` with the body instead of poisoning a variant.
 
 ```rust,no_run
 use std::future::Future;
