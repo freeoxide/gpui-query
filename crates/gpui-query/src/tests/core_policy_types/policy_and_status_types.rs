@@ -176,6 +176,27 @@ fn cache_policy_ttl_is_expired_past_ttl() {
 }
 
 #[test]
+fn cache_policy_ttl_zero_total_valid_and_freshness() {
+    let policy = CachePolicy::Ttl { ttl_ms: 0 };
+    assert_eq!(policy.total_valid_ms(), Some(0));
+    assert!(policy.is_fresh(0));
+    assert!(!policy.is_fresh(1));
+}
+
+#[test]
+fn cache_policy_swr_zero_ttl_is_stale_at_age_zero() {
+    let policy = CachePolicy::StaleWhileRevalidate {
+        ttl_ms: 0,
+        stale_ms: 60_000,
+    };
+    assert_eq!(policy.total_valid_ms(), Some(60_000));
+    assert!(!policy.is_fresh(0));
+    assert!(policy.is_stale_but_serveable(0));
+    assert!(policy.is_stale_but_serveable(60_000));
+    assert!(policy.is_expired(60_001));
+}
+
+#[test]
 fn cache_policy_serde_roundtrip() {
     assert_serde_roundtrip(&[
         CachePolicy::NoCache,
