@@ -489,6 +489,114 @@ fn hydrate_breaks_after_first_decoding_deserializer(cx: &mut TestAppContext) {
     }));
 }
 
+fn held_u64_resource_with_number_deserializers(
+    cx: &mut TestAppContext,
+    key: &str,
+) -> Entity<QueryResource<u64, QueryError>> {
+    let key = QueryKey::from(key);
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.register_deserializer::<u64, QueryError>(|v| v.as_u64());
+            client.register_deserializer::<i64, QueryError>(|v| v.as_i64());
+            client.resource::<u64, QueryError>(key, cx)
+        })
+    })
+}
+
+fn assert_no_i64_bucket_entry(cx: &mut TestAppContext, key: &QueryKey) {
+    let second_bucket_entry = cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, _cx| {
+            client.next_request_id_for_key::<i64, QueryError>(key)
+        })
+    });
+    assert_eq!(
+        second_bucket_entry, None,
+        "a decoded entry must not create a foreign bucket entry"
+    );
+    assert!(cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, _cx| {
+            client.query::<i64, QueryError>(key).is_none()
+        })
+    }));
+}
+
+#[gpui::test]
+fn hydrate_decode_is_terminal_when_first_resource_already_holds_data(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    let key = QueryKey::from("number_held_key");
+    let held = held_u64_resource_with_number_deserializers(cx, "number_held_key");
+    cx.update(|cx| {
+        held.update(cx, |r, _| {
+            r.apply_success(7_u64, crate::client::current_time_ms())
+        });
+    });
+
+    let snapshot = snapshot_with(
+        "number_held_key",
+        persisted_entry(
+            serde_json::json!(42),
+            crate::client::current_time_ms(),
+            CachePolicy::default(),
+            None,
+        ),
+    );
+    hydrate_snapshot(cx, &snapshot, DAY).expect("hydrate succeeds");
+
+    cx.update(|cx| {
+        assert_eq!(
+            held.read(cx).data(),
+            Some(&7_u64),
+            "in-memory data must be kept over the persisted value"
+        );
+    });
+    assert_no_i64_bucket_entry(cx, &key);
+}
+
+#[gpui::test]
+fn hydrate_decode_is_terminal_when_first_resource_is_loading(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    let key = QueryKey::from("number_loading_key");
+    let held = held_u64_resource_with_number_deserializers(cx, "number_loading_key");
+    let request_id = cx
+        .update(|cx| {
+            cx.update_global::<QueryClient, _>(|client, _cx| {
+                client.next_request_id_for_key::<u64, QueryError>(&key)
+            })
+        })
+        .expect("request id minted");
+    cx.update(|cx| {
+        held.update(cx, |r, _| {
+            let _ = r.begin_request_with_id(
+                Some(request_id),
+                crate::client::current_time_ms(),
+                QueryFetchMode::Force,
+            );
+        });
+    });
+    cx.update(|cx| {
+        assert_eq!(held.read(cx).status(), QueryStatus::LoadingEmpty);
+    });
+
+    let snapshot = snapshot_with(
+        "number_loading_key",
+        persisted_entry(
+            serde_json::json!(42),
+            crate::client::current_time_ms(),
+            CachePolicy::default(),
+            None,
+        ),
+    );
+    hydrate_snapshot(cx, &snapshot, DAY).expect("hydrate succeeds");
+
+    cx.update(|cx| {
+        let resource = held.read(cx);
+        assert_eq!(resource.status(), QueryStatus::LoadingEmpty);
+        assert_eq!(resource.data(), None);
+        assert_eq!(resource.active_request_id(), Some(request_id));
+    });
+    assert_no_i64_bucket_entry(cx, &key);
+}
+
 #[gpui::test]
 fn huge_max_age_collects_entry_cached_one_second_ago(cx: &mut TestAppContext) {
     setup_query_client(cx);

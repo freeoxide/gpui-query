@@ -146,15 +146,16 @@ type HydrateStep =
     Arc<dyn Fn(&mut QueryClient, &QueryKey, &PersistedEntry, &mut App) -> bool + Send + Sync>;
 
 /// Hydrate steps consumed by [`hydrate`]; a step returns `true` when it
-/// decoded and primed the value.
+/// decoded the value.
 #[derive(Default)]
 pub struct DeserializerRegistry {
     steps: Vec<HydrateStep>,
 }
 
 impl DeserializerRegistry {
-    /// `None` from `deserialize` skips the entry; `Some(t)` primes the value
-    /// with the entry's timestamp, policy, and meta.
+    /// `None` from `deserialize` skips the entry; `Some(t)` ends the search
+    /// for this entry, priming the value with its timestamp, policy, and
+    /// meta unless the live resource is loading or already holds data.
     pub fn register<T, E>(&mut self, deserialize: fn(&JsonValue) -> Option<T>)
     where
         T: Clone + Send + Sync + 'static,
@@ -168,7 +169,8 @@ impl DeserializerRegistry {
             let Some(t) = deserialize(&entry.value) else {
                 return false;
             };
-            client.hydrate_query_data::<T, E>(key.clone(), t, entry, cx)
+            let _ = client.hydrate_query_data::<T, E>(key.clone(), t, entry, cx);
+            true
         };
         self.steps.push(Arc::new(step));
     }
