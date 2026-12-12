@@ -151,7 +151,7 @@ fn try_match_token(chars: &[char], lower: &[char], i: usize) -> Option<(usize, u
     let mut saw_sep = false;
     while j < len {
         let c = chars[j];
-        if c.is_ascii_whitespace() {
+        if c.is_whitespace() {
             saw_ws = true;
         } else if c == ':' || c == '=' {
             saw_sep = true;
@@ -165,7 +165,7 @@ fn try_match_token(chars: &[char], lower: &[char], i: usize) -> Option<(usize, u
     }
 
     let verbatim_end = j;
-    while j < len && !chars[j].is_ascii_whitespace() {
+    while j < len && !chars[j].is_whitespace() {
         j += 1;
     }
     Some((verbatim_end, j))
@@ -220,9 +220,8 @@ fn is_email_local(c: char) -> bool {
     c.is_alphanumeric() || "_.%+-".contains(c)
 }
 
-/// TLD contract: >= 2 chars, all-alphanumeric, letter-first or >= 2 letters
-/// (`c0m`/`c0`/`0rg` redact; `2x`, `1.2.10` pass); the slice is bounded by the
-/// last domain dot (dotless `user@intranet` redacts; trailing FQDN dot trimmed).
+/// TLD contract: >= 2 chars, alphanumeric-or-hyphen with alphanumeric ends,
+/// letter-first or >= 2 letters; bounded by the last domain dot, trailing dot trimmed.
 fn try_match_email(chars: &[char], start: usize) -> Option<usize> {
     let len = chars.len();
     if start >= len {
@@ -265,7 +264,9 @@ fn try_match_email(chars: &[char], start: usize) -> Option<usize> {
     let tld = &chars[dot_pos + 1..domain_end];
     let letters = tld.iter().filter(|c| c.is_alphabetic()).count();
     if tld.len() >= 2
-        && tld.iter().all(|c| c.is_alphanumeric())
+        && tld.iter().all(|c| c.is_alphanumeric() || *c == '-')
+        && tld[0].is_alphanumeric()
+        && tld[tld.len() - 1].is_alphanumeric()
         && (tld[0].is_alphabetic() || letters >= 2)
     {
         Some(scan_end)
