@@ -795,15 +795,88 @@ fn c1_cancel_signal_honouring_fetcher_does_not_retry_after_cancel_queries(cx: &m
         });
     });
     gate.release();
-    cx.background_executor
-        .advance_clock(std::time::Duration::from_millis(20));
-    cx.run_until_parked();
+    for _ in 0..4 {
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(6_000));
+        cx.run_until_parked();
+    }
     assert_eq!(*calls.lock().unwrap(), 1);
     cx.update(|cx| {
         let r = harness.read(cx).entity.read(cx);
         assert_eq!(r.status(), QueryStatus::Cancelled);
         assert_eq!(r.active_request_id(), None);
         assert!(!r.is_loading());
+        assert_eq!(r.retry_count(), 0);
+    });
+}
+
+#[gpui::test]
+fn c1_cancel_infinite_err_fetcher_does_not_retry_after_cancel_queries(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    let gate = Gate::new();
+    let gate_for_fetch = gate.clone();
+    let executor = cx.background_executor.clone();
+    let calls = Arc::new(Mutex::new(0u32));
+    let calls_for_fetch = calls.clone();
+    struct H {
+        entity: Entity<InfiniteQueryResource<Vec<i32>, QueryError>>,
+        _sub: gpui::Subscription,
+    }
+    let harness = cx.new(|cx| {
+        let (entity, _sub) = use_infinite_query(
+            InfiniteQueryOptions::new("c1-cancel-infinite-retry")
+                .cache_policy(CachePolicy::Ttl { ttl_ms: 0 })
+                .retry_policy(RetryPolicy::new(3).with_delay(5_000)),
+            |_last_page| async move { Ok::<_, QueryError>((vec![1], true)) },
+            cx,
+        );
+        H { entity, _sub }
+    });
+    cx.run_until_parked();
+    harness.update(cx, |this, cx| {
+        let calls_for_fetch = calls_for_fetch.clone();
+        let gate_for_fetch = gate_for_fetch.clone();
+        let executor = executor.clone();
+        fetch_next_page_infinite(
+            &this.entity,
+            move |_last_page| {
+                let calls_for_fetch = calls_for_fetch.clone();
+                let gate_for_fetch = gate_for_fetch.clone();
+                let executor = executor.clone();
+                async move {
+                    *calls_for_fetch.lock().unwrap() += 1;
+                    gate_for_fetch.wait(&executor).await;
+                    Err::<_, QueryError>(QueryError::response("page failed"))
+                }
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.cancel_queries(
+                &QueryKeyFilter::Exact(&QueryKey::from("c1-cancel-infinite-retry")),
+                cx,
+            );
+        });
+    });
+    gate.release();
+    for _ in 0..4 {
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(6_000));
+        cx.run_until_parked();
+    }
+    assert_eq!(*calls.lock().unwrap(), 1);
+    cx.update(|cx| {
+        let r = harness.read(cx).entity.read(cx);
+        assert_eq!(r.status(), QueryStatus::Success);
+        assert_eq!(r.active_request_id(), None);
+        assert!(!r.is_fetching_next_page());
+        assert_eq!(r.retry_count(), 0);
+        assert_eq!(r.page_count(), 1);
+        assert_eq!(r.first_page(), Some(&vec![1]));
+        assert!(r.is_page_data_valid());
     });
 }
 

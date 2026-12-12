@@ -80,30 +80,21 @@ fn c1_cancel_queries_terminal_state_retains_data(cx: &mut TestAppContext) {
 #[gpui::test]
 fn c1_cancel_queries_wakes_observer(cx: &mut TestAppContext) {
     setup_query_client(cx);
-    use gpui::{AppContext as _, Entity};
+    use gpui::AppContext as _;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    struct H {
-        entity: Entity<QueryResource<String, QueryError>>,
-        _sub: gpui::Subscription,
-        _dummy_sub: gpui::Subscription,
-    }
     let key = QueryKey::from("c1_cancel_observer");
-    let harness = cx.new(|cx| {
+    let (entity, dummy) = cx.update(|cx| {
         let entity = cx.update_global::<QueryClient, _>(|client, cx| {
             client.resource::<String, QueryError>(key.clone(), cx)
         });
-        let mut observer = crate::client::QueryObserver::new(&entity);
-        let sub = observe_with_dummy_view(cx, &mut observer).expect("observer subscription");
-        let view_observer = crate::client::QueryObserver::new(&entity);
-        let view_sub = view_observer.observe(cx).expect("observer subscription");
-        H {
-            entity,
-            _sub: view_sub,
-            _dummy_sub: sub,
-        }
+        let dummy = cx.new(|_| DummyView);
+        (entity, dummy)
     });
-    let entity = cx.update(|cx| harness.read(cx).entity.clone());
+    let observer = crate::client::QueryObserver::new(&entity);
+    let _dummy_sub = dummy
+        .update(cx, |_, cx| observer.observe(cx))
+        .expect("observer subscription");
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
             let request_id = client
@@ -116,7 +107,7 @@ fn c1_cancel_queries_wakes_observer(cx: &mut TestAppContext) {
     });
     let hits = Arc::new(AtomicUsize::new(0));
     let hits_for_observer = hits.clone();
-    let _notified = harness.update(cx, |_, cx| {
+    let _notified = dummy.update(cx, |_, cx| {
         cx.observe_self(move |_, _| {
             hits_for_observer.fetch_add(1, Ordering::SeqCst);
         })
@@ -132,14 +123,9 @@ fn c1_cancel_queries_wakes_observer(cx: &mut TestAppContext) {
     assert_eq!(
         hits.load(Ordering::SeqCst),
         1,
-        "cancel_queries must notify so the mounted observer wakes"
+        "cancel_queries must notify so the dummy view observer wakes"
     );
-    cx.update(|cx| {
-        assert_eq!(
-            harness.read(cx).entity.read(cx).status(),
-            QueryStatus::Cancelled
-        );
-    });
+    cx.update(|cx| assert_eq!(entity.read(cx).status(), QueryStatus::Cancelled));
 }
 
 #[gpui::test]
