@@ -213,3 +213,38 @@ fn multiple_sequential_mutations() {
     assert_eq!(m.error().unwrap().message(), "err");
     assert_eq!(m.retry_count(), 1);
 }
+
+#[test]
+fn complete_success_at_stamps_caller_time() {
+    let mut m: MutationResource<&'static str, i32> =
+        MutationResource::new(RetryPolicy::no_retries());
+    m.begin("vars");
+    m.complete_success_at(42, 123_456);
+    assert!(m.is_success());
+    assert_eq!(m.data(), Some(&42));
+    assert_eq!(m.last_updated_at_ms(), Some(123_456));
+}
+
+#[test]
+fn complete_failure_at_stamps_caller_time() {
+    let mut m: MutationResource<&'static str, i32> =
+        MutationResource::new(RetryPolicy::no_retries());
+    m.begin("vars");
+    m.complete_failure_at(QueryError::response("err"), 222_333);
+    assert!(m.is_failure());
+    assert_eq!(m.retry_count(), 1);
+    assert_eq!(m.last_updated_at_ms(), Some(222_333));
+}
+
+#[test]
+fn cancel_at_stamps_caller_time_only_when_loading() {
+    let mut m: MutationResource<&'static str, i32> =
+        MutationResource::new(RetryPolicy::no_retries());
+    m.begin("vars");
+    assert!(m.cancel_at(QueryError::cancelled("abort"), 999));
+    assert!(m.is_failure());
+    assert_eq!(m.cancelled_count(), 1);
+    assert_eq!(m.last_updated_at_ms(), Some(999));
+    assert!(!m.cancel_at(QueryError::cancelled("again"), 111));
+    assert_eq!(m.last_updated_at_ms(), Some(999));
+}
