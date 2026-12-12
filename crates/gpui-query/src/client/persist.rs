@@ -6,7 +6,8 @@ use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::task::{Poll, Waker};
 use std::time::Duration;
 
 use gpui::{App, Subscription};
@@ -142,7 +143,7 @@ impl SerializerRegistry {
 }
 
 type HydrateStep =
-    Arc<dyn Fn(&mut QueryClient, &QueryKey, &JsonValue, &mut App) -> bool + Send + Sync>;
+    Arc<dyn Fn(&mut QueryClient, &QueryKey, &PersistedEntry, &mut App) -> bool + Send + Sync>;
 
 /// Hydrate steps consumed by [`hydrate`]; a step returns `true` when it
 /// decoded and primed the value.
@@ -153,7 +154,7 @@ pub struct DeserializerRegistry {
 
 impl DeserializerRegistry {
     /// `None` from `deserialize` skips the entry; `Some(t)` primes the value
-    /// via `set_query_data::<T, E>`.
+    /// with the entry's timestamp, policy, and meta.
     pub fn register<T, E>(&mut self, deserialize: fn(&JsonValue) -> Option<T>)
     where
         T: Clone + Send + Sync + 'static,
@@ -161,14 +162,13 @@ impl DeserializerRegistry {
     {
         let step = move |client: &mut QueryClient,
                          key: &QueryKey,
-                         value: &JsonValue,
+                         entry: &PersistedEntry,
                          cx: &mut App|
               -> bool {
-            let Some(t) = deserialize(value) else {
+            let Some(t) = deserialize(&entry.value) else {
                 return false;
             };
-            client.set_query_data::<T, E>(key.clone(), t, cx);
-            true
+            client.hydrate_query_data::<T, E>(key.clone(), t, entry, cx)
         };
         self.steps.push(Arc::new(step));
     }
@@ -270,7 +270,7 @@ impl QueryClient {
             return crate::client::bucket::shared::PersistCollectOut::default();
         };
         let now_ms = crate::client::time::current_time_ms();
-        let max_age_ms = max_age.as_millis() as u64;
+        let max_age_ms = u64::try_from(max_age.as_millis()).unwrap_or(u64::MAX);
         let collect = crate::client::bucket::shared::PersistCollect::new(
             registry, filter, now_ms, max_age_ms, flushed,
         );
@@ -302,7 +302,11 @@ impl QueryClient {
     /// removed from the cache are pruned. A flush with no dirty entries and
     /// no prunes does not save at all. Saves run one at a time: a flush
     /// landing while a save is in flight queues a follow-up flush, so
-    /// snapshots reach the persister in flush order.
+    /// snapshots reach the persister in flush order. A failed save restores
+    /// the pre-flush state and retries with backoff, waiting at most 60
+    /// seconds between attempts, until the save succeeds or the client goes
+    /// away. A mutation landing during a failed save or during that wait
+    /// makes the retry run immediately instead of waiting out the backoff.
     pub fn persist_with<P: Persister>(
         &self,
         persister: P,
@@ -318,6 +322,10 @@ impl QueryClient {
             store: Arc::new(PersistSnapshot::new()),
             save_in_flight: false,
             save_queued: false,
+            consecutive_failures: 0,
+            retry_waker: None,
+            owner_token: 0,
+            next_owner_token: 0,
         }));
 
         let _ = cx.default_global::<super::CacheMutation>();
@@ -329,6 +337,9 @@ impl QueryClient {
             let max_age = opts.max_age;
             let flush_state = flush_state.clone();
             cx.observe_global::<super::CacheMutation>(move |cx| {
+                if queue_flush(&flush_state) {
+                    return;
+                }
                 if armed.swap(true, Ordering::AcqRel) {
                     return;
                 }
@@ -341,23 +352,58 @@ impl QueryClient {
                     if !debounce.is_zero() {
                         bg.timer(debounce).await;
                     }
-                    // Disarm before collecting: a bump landing now arms a fresh task.
                     armed.store(false, Ordering::Release);
+                    let mut ownership: Option<FlushOwnership> = None;
                     loop {
+                        if !matches!(cx.has_global::<QueryClient>(), Ok(true)) {
+                            drop(ownership.take());
+                            return;
+                        }
+                        let flushed_snapshot = {
+                            let mut state = lock_flush_state(&flush_state);
+                            if ownership.is_none() && state.save_in_flight {
+                                state.save_queued = true;
+                                let waker = state.retry_waker.take();
+                                drop(state);
+                                if let Some(waker) = waker {
+                                    waker.wake();
+                                }
+                                return;
+                            }
+                            if ownership.is_none() {
+                                state.next_owner_token = state.next_owner_token.wrapping_add(1);
+                                if state.next_owner_token == 0 {
+                                    state.next_owner_token = 1;
+                                }
+                                let token = state.next_owner_token;
+                                state.owner_token = token;
+                                state.save_in_flight = true;
+                                ownership = Some(FlushOwnership {
+                                    flush_state: flush_state.clone(),
+                                    token,
+                                });
+                            }
+                            state.flushed.clone()
+                        };
                         let delta = cx.update_global::<QueryClient, _>(|client, cx| {
-                            let Ok(state) = flush_state.lock() else {
-                                return None;
-                            };
-                            Some(client.collect_persist_delta(&filter, max_age, &state.flushed, cx))
+                            Some(client.collect_persist_delta(
+                                &filter,
+                                max_age,
+                                &flushed_snapshot,
+                                cx,
+                            ))
                         });
                         let Some(delta) = delta.ok().flatten() else {
+                            drop(ownership.take());
                             return;
                         };
-                        // Collect on the main thread (entity reads), save on background (IO).
-                        let out = {
-                            let Ok(mut state) = flush_state.lock() else {
-                                return;
-                            };
+                        let mut rollback_store: Option<Arc<PersistSnapshot>> = None;
+                        let mut rollback_flushed: Option<HashMap<String, (gpui::EntityId, u64)>> =
+                            None;
+                        let mut save_snapshot: Option<Arc<PersistSnapshot>> = None;
+                        let mut recollect = false;
+                        {
+                            let mut state = lock_flush_state(&flush_state);
                             let live: HashSet<String> = delta
                                 .fresh
                                 .iter()
@@ -366,47 +412,111 @@ impl QueryClient {
                                 .collect();
                             let prune = state.store.entries.keys().any(|path| !live.contains(path));
                             if delta.fresh.is_empty() && !prune {
-                                return;
-                            }
-                            if state.save_in_flight {
-                                // The in-flight owner re-collects after its save, keeping saves ordered.
-                                state.save_queued = true;
-                                return;
-                            }
-                            let fresh_epochs: Vec<(String, (gpui::EntityId, u64))> = delta
-                                .fresh
-                                .iter()
-                                .map(|c| (c.path.clone(), (c.entity_id, c.epoch)))
-                                .collect();
-                            {
-                                let snapshot = Arc::make_mut(&mut state.store);
+                                state.consecutive_failures = 0;
+                                if state.save_queued {
+                                    state.save_queued = false;
+                                    recollect = true;
+                                } else {
+                                    state.save_in_flight = false;
+                                    state.owner_token = 0;
+                                }
+                            } else {
+                                let fresh_epochs: Vec<(String, (gpui::EntityId, u64))> = delta
+                                    .fresh
+                                    .iter()
+                                    .map(|c| (c.path.clone(), (c.entity_id, c.epoch)))
+                                    .collect();
+                                rollback_store = Some(state.store.clone());
+                                rollback_flushed = Some(state.flushed.clone());
+                                {
+                                    let snapshot = Arc::make_mut(&mut state.store);
+                                    if prune {
+                                        snapshot.entries.retain(|path, _| live.contains(path));
+                                    }
+                                    for collected in delta.fresh {
+                                        snapshot.entries.insert(collected.path, collected.entry);
+                                    }
+                                }
                                 if prune {
-                                    snapshot.entries.retain(|path, _| live.contains(path));
+                                    state.flushed.retain(|path, _| live.contains(path));
                                 }
-                                for collected in delta.fresh {
-                                    snapshot.entries.insert(collected.path, collected.entry);
-                                }
+                                state.flushed.extend(fresh_epochs);
+                                save_snapshot = Some(state.store.clone());
                             }
-                            if prune {
-                                state.flushed.retain(|path, _| live.contains(path));
-                            }
-                            state.flushed.extend(fresh_epochs);
-                            state.save_in_flight = true;
-                            state.store.clone()
+                        }
+                        if recollect {
+                            continue;
+                        }
+                        let Some(out) = save_snapshot else {
+                            drop(ownership.take());
+                            return;
                         };
                         let persister = persister.clone();
                         let result = bg.spawn(async move { persister.save(&out).await }).await;
-                        let Ok(mut state) = flush_state.lock() else {
-                            return;
-                        };
-                        state.save_in_flight = false;
-                        if let Err(err) = result {
-                            eprintln!("persist_with: save failed: {}", save_failure_log_text(&err));
+                        match result {
+                            Ok(()) => {
+                                drop(rollback_store.take());
+                                drop(rollback_flushed.take());
+                                let queued = {
+                                    let mut state = lock_flush_state(&flush_state);
+                                    state.consecutive_failures = 0;
+                                    let queued = state.save_queued;
+                                    if queued {
+                                        state.save_queued = false;
+                                    } else {
+                                        state.save_in_flight = false;
+                                        state.owner_token = 0;
+                                    }
+                                    queued
+                                };
+                                if queued {
+                                    continue;
+                                }
+                                drop(ownership.take());
+                                return;
+                            }
+                            Err(err) => {
+                                eprintln!(
+                                    "persist_with: save failed: {}",
+                                    save_failure_log_text(&err)
+                                );
+                                let (failures, queued) = {
+                                    let mut state = lock_flush_state(&flush_state);
+                                    if let Some(previous) = rollback_store.take() {
+                                        state.store = previous;
+                                    }
+                                    if let Some(previous) = rollback_flushed.take() {
+                                        state.flushed = previous;
+                                    }
+                                    state.consecutive_failures =
+                                        state.consecutive_failures.saturating_add(1);
+                                    let queued = state.save_queued;
+                                    if queued {
+                                        state.save_queued = false;
+                                    }
+                                    (state.consecutive_failures, queued)
+                                };
+                                if queued {
+                                    continue;
+                                }
+                                if !matches!(cx.has_global::<QueryClient>(), Ok(true)) {
+                                    drop(ownership.take());
+                                    return;
+                                }
+                                wait_for_retry(
+                                    flush_state.clone(),
+                                    bg.clone(),
+                                    backoff_delay(failures),
+                                )
+                                .await;
+                                {
+                                    let mut state = lock_flush_state(&flush_state);
+                                    state.save_queued = false;
+                                    state.retry_waker = None;
+                                }
+                                continue;
+                            }
                         }
-                        if !state.save_queued {
-                            return;
-                        }
-                        state.save_queued = false;
                     }
                 })
                 .detach();
@@ -420,15 +530,105 @@ impl QueryClient {
 }
 
 /// Per-driver flush state: owning entity id + data epoch per path, plus the
-/// full store as of the last save. Main-thread only; the mutex guards the
-/// save handoff and the in-flight/queued pair that orders saves.
+/// full store as of the last save. The mutex guards the save handoff and the
+/// in-flight/queued pair that orders saves; collection runs without it held.
 struct PersistFlushState {
     flushed: HashMap<String, (gpui::EntityId, u64)>,
     store: Arc<PersistSnapshot>,
     save_in_flight: bool,
     save_queued: bool,
+    consecutive_failures: u32,
+    retry_waker: Option<Waker>,
+    owner_token: u64,
+    next_owner_token: u64,
 }
 
+struct FlushOwnership {
+    flush_state: Arc<Mutex<PersistFlushState>>,
+    token: u64,
+}
+
+impl Drop for FlushOwnership {
+    fn drop(&mut self) {
+        if self.token == 0 {
+            return;
+        }
+        let mut state = lock_flush_state(&self.flush_state);
+        if state.owner_token == self.token {
+            state.owner_token = 0;
+            state.save_in_flight = false;
+            state.save_queued = false;
+            state.retry_waker = None;
+        }
+    }
+}
+
+fn lock_flush_state(flush_state: &Mutex<PersistFlushState>) -> MutexGuard<'_, PersistFlushState> {
+    flush_state.lock().unwrap_or_else(|err| {
+        eprintln!(
+            "persist_with: {}",
+            sanitize_persist_text("flush state lock poisoned; recovering")
+        );
+        err.into_inner()
+    })
+}
+
+fn queue_flush(flush_state: &Mutex<PersistFlushState>) -> bool {
+    let waker = {
+        let mut state = lock_flush_state(flush_state);
+        if !state.save_in_flight {
+            return false;
+        }
+        state.save_queued = true;
+        state.retry_waker.take()
+    };
+    if let Some(waker) = waker {
+        waker.wake();
+    }
+    true
+}
+
+fn backoff_delay(consecutive_failures: u32) -> Duration {
+    let shift = consecutive_failures.saturating_sub(1);
+    if shift >= 6 {
+        Duration::from_secs(60)
+    } else {
+        Duration::from_secs(1_u64 << shift)
+    }
+}
+
+async fn wait_for_retry(
+    flush_state: Arc<Mutex<PersistFlushState>>,
+    bg: gpui::BackgroundExecutor,
+    delay: Duration,
+) {
+    let mut timer = Box::pin(bg.timer(delay));
+    std::future::poll_fn(move |cx| {
+        {
+            let mut state = lock_flush_state(&flush_state);
+            if state.save_queued {
+                state.retry_waker = None;
+                return Poll::Ready(());
+            }
+            state.retry_waker = Some(cx.waker().clone());
+        }
+        match timer.as_mut().poll(cx) {
+            Poll::Ready(()) => {
+                let mut state = lock_flush_state(&flush_state);
+                if state
+                    .retry_waker
+                    .as_ref()
+                    .is_some_and(|waker| waker.will_wake(cx.waker()))
+                {
+                    state.retry_waker = None;
+                }
+                Poll::Ready(())
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    })
+    .await;
+}
 /// Persister errors can embed payload or path detail (custom `Deserialize`
 /// strings, `Permission` text), so log output passes the shared redactor.
 pub(crate) fn save_failure_log_text(err: &PersistError) -> String {
@@ -488,7 +688,7 @@ pub fn hydrate_with_snapshot(
 ) -> Result<(), PersistError> {
     check_persist_version(snapshot)?;
     let now_ms = crate::client::time::current_time_ms();
-    let max_age_ms = max_age.as_millis() as u64;
+    let max_age_ms = u64::try_from(max_age.as_millis()).unwrap_or(u64::MAX);
 
     let Some(deserializers) = client.deserializers.as_ref() else {
         return Ok(());
@@ -505,7 +705,9 @@ pub fn hydrate_with_snapshot(
             continue;
         }
         for step in &steps {
-            step(client, &key, &entry.value, cx);
+            if step(client, &key, entry, cx) {
+                break;
+            }
         }
     }
 

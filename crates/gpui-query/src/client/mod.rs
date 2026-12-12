@@ -321,4 +321,41 @@ impl QueryClient {
             cx.default_global::<crate::client::CacheMutation>();
         });
     }
+
+    /// Primes one entry from disk unless a fetch is in flight or memory already holds data.
+    #[cfg(feature = "persist")]
+    pub(crate) fn hydrate_query_data<
+        T: Clone + Send + Sync + 'static,
+        E: Clone + Send + Sync + 'static,
+    >(
+        &mut self,
+        key: impl Into<QueryKey>,
+        data: T,
+        entry: &crate::client::persist::PersistedEntry,
+        cx: &mut App,
+    ) -> bool {
+        let key = key.into();
+        let entity = match self.query::<T, E>(&key) {
+            Some(entity) => {
+                let skip = entity.read_with(cx, |resource, _| {
+                    resource.is_loading()
+                        || resource.active_request_id().is_some()
+                        || resource.has_data()
+                });
+                if skip {
+                    return false;
+                }
+                entity
+            }
+            None => self.resource::<T, E>(key.clone(), cx),
+        };
+        entity.update(cx, |resource, cx| {
+            resource.hydrate_cached(data, entry.cached_at, entry.cache_policy);
+            cx.notify();
+        });
+        if let Some(meta) = &entry.meta {
+            self.record_meta(key, meta.clone());
+        }
+        true
+    }
 }
