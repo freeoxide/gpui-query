@@ -1,3 +1,5 @@
+mod quoted_and_numeric_tests;
+
 use crate::core::QueryError;
 
 #[test]
