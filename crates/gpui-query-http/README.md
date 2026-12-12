@@ -25,10 +25,11 @@ The usage examples also reference `gpui-query` (for `core::{CachePolicy, Fetched
 ## What it does
 
 - Header → policy ("server wins"): `cache_policy_from_headers` reads RFC 9111 `Cache-Control` directives and returns the matching `gpui_query::core::CachePolicy`.
-- In-memory HTTP cache: `HttpCache<B>` wraps any `HttpBackend`. Fresh entries skip the network entirely, stale entries revalidate with `If-None-Match` / `If-Modified-Since`, and a `304 Not Modified` re-serves the cached body and refreshes the stored entry unless its own `Cache-Control` blocks caching.
+- In-memory HTTP cache: `HttpCache<B>` wraps any `HttpBackend`. Fresh entries skip the network entirely, stale entries revalidate with `If-None-Match` / `If-Modified-Since`, and a `304 Not Modified` re-serves the cached body and refreshes the stored entry unless its own `Cache-Control` blocks caching. Responses with a `Vary` header are kept as separate variants per selecting header values, selected with `HttpCache::fetch_with_headers` (RFC 9111 section 4.1). `Vary: *` and malformed `Vary` values are not stored.
+- Storage limits: by default at most 1,000 variants and 8 MiB per body are retained, evicting the least recently used variant at the cap. `with_max_entries` and `with_max_body_bytes` take `Option<usize>`, where `None` removes the limit and `Some(0)` stores nothing (an empty body still fits a zero body cap). The body cap bounds what the cache retains, not what a backend buffers while downloading, and an oversize body comes back uncacheable with nothing evicted.
 - Pluggable backend: `HttpBackend` abstracts a single conditional `GET`. The crate ships `ReqwestBackend` behind the `reqwest` feature; any other client can implement the trait and feed `HttpCache::new`.
 - Serializable metadata: `CacheMeta` (ETag, `Last-Modified`, `stored_at`, `fresh_for`, `stale_for`) is serde-serializable, so it round-trips through a persistence layer for cheap `304` refetches on cold start.
-- Typed errors: `ParseError` (`InvalidMaxAge`, `InvalidStaleWhileRevalidate`) for malformed directives, `HttpError` for backend failures, poisoned mutexes, and spurious `304`s. A malformed `Cache-Control` never fails a fetch: `HttpCache::fetch` serves the body uncacheable and stores nothing. `ParseError` surfaces only for direct callers of `cache_policy_from_headers`.
+- Typed errors: `ParseError` (`InvalidMaxAge`, `InvalidStaleWhileRevalidate`) for malformed directives, `HttpError` for backend failures, poisoned mutexes, and spurious `304`s. A malformed `Cache-Control` never fails a fetch: `HttpCache::fetch` serves the body uncacheable and stores nothing, and so does a response with `Vary: *`, a malformed `Vary`, or a body over the size cap. `ParseError` surfaces only for direct callers of `cache_policy_from_headers`.
 
 Parsing rules (priority order):
 
@@ -71,11 +72,28 @@ async fn example() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 }
 ```
 
+Pass request headers when responses vary on them. `fetch` sends no selecting headers, so it only matches variants stored that way; `fetch_with_headers` selects the variant whose `Vary` values match and forwards the headers to the backend:
+
+```rust,no_run
+use gpui_query_http::{HttpCache, ReqwestBackend};
+use http::HeaderMap;
+
+async fn example() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let cache = HttpCache::new(ReqwestBackend::from_client(reqwest::Client::new()));
+    let mut headers = HeaderMap::new();
+    headers.insert(http::header::ACCEPT_LANGUAGE, "en".parse().unwrap());
+    let (body, policy, meta) =
+        cache.fetch_with_headers("https://example.test/data", &headers).await?;
+    let _ = (body, policy, meta);
+    Ok(())
+}
+```
+
 ## WebAssembly
 
 The crate compiles for `wasm32-unknown-unknown` with the default feature set and with the `reqwest` feature; the same feature flags work on both targets. On wasm, `ReqwestBackend` runs on reqwest's browser-fetch backend and TLS is the browser's job. The `rustls-tls` feature that `reqwest` enables for native use is inert there, so it is harmless to leave on.
 
-For custom backends, `HttpBackend::fetch` bounds its returned future with `MaybeSend` (exported at the crate root) instead of `Send`. On native targets `MaybeSend` is exactly `Send`, so an existing impl written with `+ Send` keeps compiling unchanged. Use `+ MaybeSend` only when a backend must compile on both native and wasm: browser-fetch futures on `wasm32` (reqwest's included) hold JS values and are therefore `!Send`, so a `+ Send` bound would not compile there.
+For custom backends, `HttpBackend::fetch` bounds its returned future with `MaybeSend` (exported at the crate root) instead of `Send`. On native targets `MaybeSend` is exactly `Send`, so an existing impl written with `+ Send` keeps compiling unchanged. Use `+ MaybeSend` only when a backend must compile on both native and wasm: browser-fetch futures on `wasm32` (reqwest's included) hold JS values and are therefore `!Send`, so a `+ Send` bound would not compile there. Backends that can send arbitrary request headers should override `HttpBackend::fetch_with_headers` to forward them; the trait default delegates to `fetch` and drops them.
 
 ```rust,no_run
 use std::future::Future;

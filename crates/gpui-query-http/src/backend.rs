@@ -35,11 +35,11 @@ impl Conditionals {
 /// An owned, client-agnostic response that outlives the underlying connection.
 #[derive(Clone, Debug)]
 pub struct BackendResponse {
-    /// The HTTP status code.
+    /// Raw status code; `HttpCache` stores only `200` and answers `304` from its entry.
     pub status: u16,
-    /// The response headers.
+    /// Response headers; `Cache-Control`, `ETag`, `Last-Modified`, and `Vary` decide storage.
     pub headers: HeaderMap,
-    /// The response body.
+    /// Complete body, returned to the caller even when the response is not stored.
     pub body: Bytes,
 }
 
@@ -69,4 +69,21 @@ pub trait HttpBackend: Send + Sync {
         url: &str,
         conditionals: Conditionals,
     ) -> impl Future<Output = Result<BackendResponse, Self::Error>> + MaybeSend;
+
+    /// Performs a conditional `GET`, forwarding `request_headers`.
+    ///
+    /// The default delegates to [`fetch`](Self::fetch) and drops
+    /// `request_headers`; backends that can send arbitrary request headers
+    /// must override this method and forward them.
+    fn fetch_with_headers(
+        &self,
+        url: &str,
+        conditionals: Conditionals,
+        request_headers: &HeaderMap,
+    ) -> impl Future<Output = Result<BackendResponse, Self::Error>> + MaybeSend {
+        async move {
+            let _ = request_headers;
+            self.fetch(url, conditionals).await
+        }
+    }
 }
