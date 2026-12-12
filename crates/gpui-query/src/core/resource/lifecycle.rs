@@ -226,7 +226,7 @@ impl<T, E> QueryResource<T, E> {
     }
 
     /// Primes persisted data as a settled success at its stored timestamp; callers must not use it while a fetch is in flight.
-    pub fn hydrate_cached(&mut self, data: T, cached_at_ms: u64, policy: CachePolicy) {
+    pub(crate) fn hydrate_cached(&mut self, data: T, cached_at_ms: u64, policy: CachePolicy) {
         self.previous_data = self.data.take();
         self.data = Some(data);
         self.status = QueryStatus::Success;
