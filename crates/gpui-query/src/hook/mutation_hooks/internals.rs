@@ -29,6 +29,9 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
 {
     let needs_data =
         |cb: &MutationCallbacks<T, E>| cb.on_success.is_some() || cb.on_settled.is_some();
+    let captured_generation = weak
+        .upgrade()
+        .and_then(|entity| read_entity(&entity, cx, |r, _| r.generation()));
     let mut attempt: u32 = 0;
 
     loop {
@@ -45,26 +48,29 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
                     return;
                 };
 
-                // A cancel/reset while the mutator was awaited leaves a
-                // terminal state a late Ok must not overwrite.
-                if !read_entity(&entity, cx, |r, _| r.is_loading()).unwrap_or(false) {
-                    let terminal_error =
-                        read_entity(&entity, cx, |r, _| r.error().cloned()).flatten();
-                    fire_error_callbacks(&callbacks, &terminal_error);
-                    return;
-                }
-
                 let data_for_callback = callbacks
                     .as_ref()
                     .is_some_and(needs_data)
                     .then(|| data.clone());
+                let mut wrote = false;
                 let _ = entity.update(cx, |resource, cx| {
-                    resource.complete_success(data);
+                    if captured_generation != Some(resource.generation()) || !resource.is_loading()
+                    {
+                        return;
+                    }
+                    wrote = true;
+                    resource.complete_success_at(data, crate::client::current_time_ms());
                     resource.reset_retry_count();
                     cx.notify();
                     #[cfg(feature = "persist")]
                     cx.default_global::<crate::client::CacheMutation>();
                 });
+
+                if !wrote {
+                    let terminal = terminal_error(&entity, cx);
+                    fire_error_callbacks(&callbacks, &terminal);
+                    return;
+                }
 
                 // Fire outside the entity borrow so callbacks can call entity.update().
                 if let Some(ref cb) = callbacks {
@@ -93,9 +99,21 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
                         fire_error_callbacks(&callbacks, &error_for_callback);
                         return;
                     };
+                    let mut current = false;
                     let _ = entity.update(cx, |resource, _cx| {
+                        if captured_generation != Some(resource.generation())
+                            || !resource.is_loading()
+                        {
+                            return;
+                        }
+                        current = true;
                         resource.increment_retry();
                     });
+                    if !current {
+                        let terminal = terminal_error(&entity, cx);
+                        fire_error_callbacks(&callbacks, &terminal);
+                        return;
+                    }
 
                     if delay_ms > 0 {
                         cx.background_executor()
@@ -107,25 +125,44 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
                         fire_error_callbacks(&callbacks, &error_for_callback);
                         return;
                     };
-                    if !read_entity(&entity, cx, |r, _| r.is_loading()).unwrap_or(false) {
-                        fire_error_callbacks(&callbacks, &error_for_callback);
+                    let mut current = false;
+                    let _ = entity.update(cx, |resource, _cx| {
+                        if captured_generation != Some(resource.generation())
+                            || !resource.is_loading()
+                        {
+                            return;
+                        }
+                        current = true;
+                        resource.prepare_retry();
+                    });
+                    if !current {
+                        let terminal = terminal_error(&entity, cx);
+                        fire_error_callbacks(&callbacks, &terminal);
                         return;
                     }
 
-                    let _ = entity.update(cx, |resource, _cx| {
-                        resource.prepare_retry();
-                    });
-
                     attempt += 1;
                 } else {
+                    let mut wrote = false;
                     if let Some(entity) = weak.upgrade() {
                         let _ = entity.update(cx, |resource, cx| {
-                            resource.complete_failure(error);
+                            if captured_generation != Some(resource.generation())
+                                || !resource.is_loading()
+                            {
+                                return;
+                            }
+                            wrote = true;
+                            resource.complete_failure_at(error, crate::client::current_time_ms());
                             resource.reset_retry_count();
                             cx.notify();
                             #[cfg(feature = "persist")]
                             cx.default_global::<crate::client::CacheMutation>();
                         });
+                        if !wrote {
+                            let terminal = terminal_error(&entity, cx);
+                            fire_error_callbacks(&callbacks, &terminal);
+                            return;
+                        }
                     }
 
                     fire_error_callbacks(&callbacks, &error_for_callback);
@@ -134,6 +171,18 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
             }
         }
     }
+}
+
+fn terminal_error<V, T, E>(
+    entity: &gpui::Entity<MutationResource<V, T, E>>,
+    cx: &gpui::AsyncApp,
+) -> Option<E>
+where
+    V: 'static,
+    T: 'static,
+    E: Clone + 'static,
+{
+    read_entity(entity, cx, |r, _| r.error().cloned()).flatten()
 }
 
 /// Fires `on_error` / `on_settled` whether or not the entity survived.
