@@ -61,7 +61,7 @@ impl<
                 .min_by_key(|&(_, age)| age);
 
             let Some((id, _)) = target else {
-                return false; // only reachable when every entry is loading
+                return false; // no evictable entry (all live entries loading, or empty)
             };
 
             let still_loading = self
@@ -101,6 +101,7 @@ impl<
         if let Some(id) = existing {
             if let Some(entry) = self.resources.get_mut(&id) {
                 entry.updated_at = now_ms;
+                entry.last_updated_ms = entry.last_updated_ms.map(|prev| prev.max(now_ms));
                 entry.loading = loading;
             }
             return id;
@@ -291,6 +292,63 @@ mod tests {
             let entry = bucket.resources.values().next().expect("one entry");
             assert_eq!(entry.updated_at, 2_000);
             assert!(entry.loading);
+        });
+    }
+
+    #[gpui::test]
+    fn insert_dedup_reregistration_moves_entry_ahead_of_older_completion(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let mut bucket = MutationBucket::<String, String, QueryError>::new();
+            bucket.max_entries = 2;
+            let a = cx.new(|_| {
+                MutationResource::<String, String, QueryError>::new(RetryPolicy::no_retries())
+            });
+            let b = cx.new(|_| {
+                MutationResource::<String, String, QueryError>::new(RetryPolicy::no_retries())
+            });
+            let c = cx.new(|_| {
+                MutationResource::<String, String, QueryError>::new(RetryPolicy::no_retries())
+            });
+            bucket.insert(&a, 1_000, cx);
+            bucket.insert(&b, 2_000, cx);
+            a.update(cx, |m, _| {
+                m.begin("vars".to_string());
+                m.complete_success("done".to_string());
+            });
+            bucket.gc(3_000, 500_000, cx);
+            let t1 = bucket
+                .resources
+                .values()
+                .find(|entry| entry.entity == a)
+                .and_then(|entry| entry.last_updated_ms)
+                .expect("gc mirrors the completion time");
+            b.update(cx, |m, _| {
+                m.begin("vars".to_string());
+                m.complete_success("done".to_string());
+            });
+            bucket.gc(4_000, 500_000, cx);
+            if let Some(entry) = bucket
+                .resources
+                .values_mut()
+                .find(|entry| entry.entity == b)
+            {
+                entry.last_updated_ms = Some(t1 + 1_000);
+            }
+            a.update(cx, |m, _| m.reset());
+            bucket.insert(&a, t1 + 2_000, cx);
+            bucket.insert(&c, t1 + 3_000, cx);
+            assert_eq!(bucket.count(), 2);
+            let tracked: Vec<_> = bucket
+                .all_entities()
+                .iter()
+                .map(|e| e.entity_id())
+                .collect();
+            assert!(tracked.contains(&a.entity_id()), "re-registered A survives");
+            assert!(tracked.contains(&c.entity_id()), "new C survives");
+            assert!(
+                !tracked.contains(&b.entity_id()),
+                "older completion B evicted"
+            );
         });
     }
 }

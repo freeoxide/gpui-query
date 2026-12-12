@@ -19,8 +19,16 @@ test-feature feature:
 
 # Run the release-profile gate (mirrors the cargo-release job in Cargo Test CI)
 release-check:
+    cargo fmt --all -- --check
+    cargo clippy -p gpui-query --no-default-features --features core --all-targets -- -D warnings
+    cargo clippy -p gpui-query --no-default-features --features client --all-targets -- -D warnings
+    cargo clippy -p gpui-query --no-default-features --features hook --all-targets -- -D warnings
     cargo build --all-features --release
     cargo clippy --all-features --all-targets --release -- -D warnings
+
+# Pin transitive deps below the libc ENOATTR removal on a fresh lockfile
+pin-deps:
+    bash .github/scripts/pin-deps.sh
 
 # ---- Wasm ----
 
@@ -83,7 +91,7 @@ releases:
 # Usage: just release 0.1.2
 release version:
     @echo "Preparing release {{ version }}..."
-    @first="$(grep -m1 -oP '^## \[\K[^\]]+' CHANGELOG.md)" && [ "$first" = "{{ version }}" ] || (echo "Error: the newest CHANGELOG section is [$first], not [{{ version }}]. Add a [{{ version }}] section at the top." && exit 1)
+    @first="$(grep -m1 -oP '^## \[\K[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(?=\])' CHANGELOG.md)" && [ "$first" = "{{ version }}" ] || (echo "Error: the newest CHANGELOG section is [$first], not [{{ version }}]. Add a [{{ version }}] section at the top." && exit 1)
     git add CHANGELOG.md
     git diff --cached --quiet && echo "Nothing staged. Make sure CHANGELOG.md has changes." && exit 1
     git commit -m "chore: release v{{ version }}"

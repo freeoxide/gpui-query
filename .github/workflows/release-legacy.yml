@@ -17,6 +17,11 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      # Pin before the metadata step below resolves a fresh lockfile.
+      - name: Pin dependencies below the libc ENOATTR removal
+        working-directory: crates/gpui-query-legacy
+        run: bash ../../.github/scripts/pin-deps.sh
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "crates/gpui-query-legacy -> target"

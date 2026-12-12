@@ -273,7 +273,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
                 .min_by_key(|&(_, age)| age);
 
             let Some((key, _)) = target else {
-                return false; // only reachable when every entry is loading
+                return false; // no evictable entry (all live entries loading, or empty)
             };
 
             let key = key.clone();

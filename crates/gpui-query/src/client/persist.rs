@@ -435,6 +435,11 @@ pub(crate) fn save_failure_log_text(err: &PersistError) -> String {
     crate::core::error::sanitize::sanitize_message(&err.to_string())
 }
 
+/// Redacts secrets, paths, and emails from text headed for a log line.
+pub fn sanitize_persist_text(text: &str) -> String {
+    crate::core::error::sanitize::sanitize_message(text)
+}
+
 /// Persists nothing; loads an empty snapshot.
 pub struct NoopPersister;
 
@@ -556,6 +561,23 @@ mod tests {
             save_failure_log_text(&benign),
             benign.to_string(),
             "benign io diagnostics must pass through unredacted"
+        );
+    }
+
+    #[test]
+    fn sanitize_persist_text_redacts_paths_tokens_and_emails() {
+        let hostile =
+            "failed for alice@example.com at /home/alice/cache.json with token= supersecretvalue";
+        let logged = sanitize_persist_text(hostile);
+        assert!(logged.contains("[REDACTED_EMAIL]"), "{logged}");
+        assert!(logged.contains("[REDACTED_PATH]"), "{logged}");
+        assert!(logged.contains("[REDACTED_TOKEN]"), "{logged}");
+        assert!(!logged.contains("alice@example.com"), "{logged}");
+        assert!(!logged.contains("/home/alice/cache.json"), "{logged}");
+        assert!(!logged.contains("supersecretvalue"), "{logged}");
+        assert_eq!(
+            sanitize_persist_text("cache file missing"),
+            "cache file missing"
         );
     }
 }

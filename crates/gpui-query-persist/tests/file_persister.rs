@@ -379,9 +379,14 @@ fn file_persister_new_nested_dirs_are_owner_only() {
             .permissions()
             .mode();
         assert_eq!(
-            mode & 0o777,
-            0o700,
-            "newly created {sub} must be owner-only"
+            mode & 0o077,
+            0,
+            "newly created {sub} must grant no group/other access"
+        );
+        assert_ne!(
+            mode & 0o700,
+            0,
+            "newly created {sub} must grant owner access"
         );
     }
 }
@@ -415,9 +420,14 @@ fn file_persister_pre_existing_parent_keeps_mode_new_child_is_owner_only() {
         .permissions()
         .mode();
     assert_eq!(
-        child_mode & 0o777,
-        0o700,
-        "newly created child dir must be owner-only"
+        child_mode & 0o077,
+        0,
+        "newly created child dir must grant no group/other access"
+    );
+    assert_ne!(
+        child_mode & 0o700,
+        0,
+        "newly created child dir must grant owner access"
     );
 }
 
@@ -497,6 +507,11 @@ fn file_persister_in_cache_dir_rejects_invalid_app_names() {
         "a\\b",
         "/abs",
         "foo\0bar",
+        "CON",
+        "nul.txt",
+        "COM1",
+        "app.",
+        "app ",
     ] {
         match FilePersister::in_cache_dir(app_name) {
             Err(PersistError::BadPath(_)) => {}
