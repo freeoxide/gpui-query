@@ -532,3 +532,91 @@ fn test_mutate_unstarted_run_late_err_after_cancel_and_rebegin_keeps_new_run(
         "run A settles with no data and no error against run B"
     );
 }
+
+#[gpui::test]
+fn test_mutation_loop_drops_entity_during_backoff_and_stops(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+
+    let call_count = Arc::new(Mutex::new(0u32));
+    let error_calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let settled_calls = Arc::new(Mutex::new(Vec::<(Option<String>, Option<String>)>::new()));
+    let cc = call_count.clone();
+    let ec = error_calls.clone();
+    let sc = settled_calls.clone();
+
+    struct H;
+
+    let view = cx.new(|_| H);
+    let (entity, sub) = view.update(cx, |_, cx| {
+        let options = MutationOptions {
+            retry_policy: RetryPolicy::new(3).with_delay(1_000),
+            gc_time_ms: 300_000,
+        };
+        let (entity, sub) = use_mutation::<String, String, QueryError, _>(options, cx);
+        mutate_with_callbacks(
+            &entity,
+            "drop-during-backoff".to_string(),
+            move |_| {
+                let cc = cc.clone();
+                async move {
+                    *cc.lock().unwrap() += 1;
+                    Err::<String, _>(QueryError::response("transient-failure"))
+                }
+            },
+            MutationCallbacks::<String, QueryError>::new()
+                .on_error(move |err: &QueryError| {
+                    ec.lock().unwrap().push(err.to_string());
+                })
+                .on_settled(
+                    move |opt_data: Option<&String>, opt_err: Option<&QueryError>| {
+                        sc.lock().unwrap().push((
+                            opt_data.map(|d| d.to_string()),
+                            opt_err.map(|e| e.to_string()),
+                        ));
+                    },
+                ),
+            cx,
+        );
+        (entity, sub)
+    });
+
+    cx.run_until_parked();
+
+    assert_eq!(
+        *call_count.lock().unwrap(),
+        1,
+        "precondition: first attempt ran and parked in backoff"
+    );
+    cx.update(|cx| {
+        assert_eq!(
+            entity.read(cx).retry_count(),
+            1,
+            "precondition: retry was incremented before the backoff timer"
+        );
+    });
+
+    drop(entity);
+    drop(sub);
+    drop(view);
+    cx.update(|_| {});
+    cx.run_until_parked();
+
+    cx.background_executor
+        .advance_clock(std::time::Duration::from_secs(10));
+    cx.run_until_parked();
+
+    assert_eq!(
+        *call_count.lock().unwrap(),
+        1,
+        "a mutation dropped during backoff must not invoke the mutator again"
+    );
+    assert_eq!(
+        error_calls.lock().unwrap().clone(),
+        Vec::<String>::new(),
+        "no callback fires after the mutation is dropped during backoff"
+    );
+    assert!(
+        settled_calls.lock().unwrap().is_empty(),
+        "no settled callback fires after the mutation is dropped during backoff"
+    );
+}

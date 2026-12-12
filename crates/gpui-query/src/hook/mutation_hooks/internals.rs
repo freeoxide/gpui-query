@@ -93,22 +93,26 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
                 if retry_policy.should_retry(attempt) {
                     let delay_ms = retry_policy.delay_for_attempt(attempt);
 
-                    let Some(entity) = weak.upgrade() else {
-                        fire_error_callbacks(&callbacks, &error_for_callback);
-                        return;
-                    };
-                    let mut current = false;
-                    let _ = entity.update(cx, |resource, _cx| {
-                        if captured_generation != resource.generation() || !resource.is_loading() {
+                    {
+                        let Some(entity) = weak.upgrade() else {
+                            fire_error_callbacks(&callbacks, &error_for_callback);
+                            return;
+                        };
+                        let mut current = false;
+                        let _ = entity.update(cx, |resource, _cx| {
+                            if captured_generation != resource.generation()
+                                || !resource.is_loading()
+                            {
+                                return;
+                            }
+                            current = true;
+                            resource.increment_retry();
+                        });
+                        if !current {
+                            let terminal = terminal_error(&entity, cx);
+                            fire_error_callbacks(&callbacks, &terminal);
                             return;
                         }
-                        current = true;
-                        resource.increment_retry();
-                    });
-                    if !current {
-                        let terminal = terminal_error(&entity, cx);
-                        fire_error_callbacks(&callbacks, &terminal);
-                        return;
                     }
 
                     if delay_ms > 0 {
