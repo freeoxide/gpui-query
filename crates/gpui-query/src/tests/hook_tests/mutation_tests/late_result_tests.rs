@@ -19,7 +19,6 @@ fn test_mutate_late_err_after_reset_keeps_idle(cx: &mut TestAppContext) {
     let gate_for_mutator = gate.clone();
     let executor = cx.background_executor.clone();
 
-    #[allow(dead_code)]
     struct H {
         mutation: Entity<MutationResource<String, String, QueryError>>,
     }
@@ -113,7 +112,6 @@ fn test_mutate_late_err_after_cancel_keeps_cancel_error(cx: &mut TestAppContext)
     let gate_for_mutator = gate.clone();
     let executor = cx.background_executor.clone();
 
-    #[allow(dead_code)]
     struct H {
         mutation: Entity<MutationResource<String, String, QueryError>>,
     }
@@ -216,7 +214,6 @@ fn test_mutate_late_err_from_superseded_run_does_not_touch_new_run(cx: &mut Test
     let gate_for_mutator = gate.clone();
     let executor = cx.background_executor.clone();
 
-    #[allow(dead_code)]
     struct H {
         mutation: Entity<MutationResource<String, String, QueryError>>,
     }
@@ -331,7 +328,6 @@ fn test_mutate_retryable_late_err_after_cancel_skips_backoff(cx: &mut TestAppCon
     let gate_for_mutator = gate.clone();
     let executor = cx.background_executor.clone();
 
-    #[allow(dead_code)]
     struct H {
         mutation: Entity<MutationResource<String, String, QueryError>>,
     }
