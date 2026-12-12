@@ -7,9 +7,7 @@ impl<T, E> QueryResource<T, E> {
         QueryTimestamp::from(now_ms).elapsed_since(self.last_updated_at?)
     }
 
-    /// The TTL boundary is inclusive (`age <= ttl`), unlike HTTP `max-age`;
-    /// the stale-while-revalidate window is not fresh, it is stale-but-serveable.
-    /// `Failure` and `Cancelled` are never fresh.
+    /// TTL boundary inclusive (`age <= ttl`), unlike HTTP `max-age`; stale-while-revalidate is serveable but not fresh, and `Failure`/`Cancelled` are never fresh.
     pub fn is_cache_fresh(&self, now_ms: u64) -> bool {
         !matches!(self.status, QueryStatus::Failure | QueryStatus::Cancelled)
             && self.has_data()
