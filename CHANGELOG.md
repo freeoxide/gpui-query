@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gpui-query-http`: LRU eviction with `with_max_entries`, a body size cap with `with_max_body_bytes`, and RFC 9111 `Vary` support through `fetch_with_headers`, `HttpBackend::fetch_with_headers`, `forwards_request_headers`, and conditional header stripping in `ReqwestBackend`.
 - `gpui-query-persist`: a 64 MiB default load cap (`DEFAULT_MAX_LOAD_BYTES`, adjustable with `with_max_load_bytes`, where `0` allows empty files only and `u64::MAX` removes the practical bound). Corrupt payloads fall back to an empty snapshot, while oversize files return `Err(PersistError::Deserialize)` loudly.
 - `QueryResource::cancel_inflight` and `InfiniteQueryResource::cancel_inflight` cancel the active request without an error value, which the type-erased buckets need for `cancel_queries`.
-- `MutationResource::complete_success_at`, `complete_failure_at`, and `cancel_at` take the completion time from the caller. The existing methods delegate to them, and `core` reads the wall clock only off `wasm32`, where that read panics.
+- `MutationResource::complete_success_at`, `complete_failure_at`, and `cancel_at` take the completion time from the caller. The existing methods delegate to them. `core` reads the wall clock only on targets other than `wasm32`, because `SystemTime::now` panics there.
 - `gpui-query-http`: `HttpError::NotModifiedWithoutValidator`, returned when a `304` answers a request that carried no validator.
 
 ### Changed
