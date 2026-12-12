@@ -60,10 +60,9 @@ pub(super) async fn run_fetch_page_with_id<T, E, F, Fut>(
 
         let now_ms = current_time_ms();
 
-        let Some(e) = entity.upgrade() else { return };
-
         match result {
             Ok((page, has_more)) => {
+                let Some(e) = entity.upgrade() else { return };
                 let _ = e.update(cx, |resource, cx| {
                     if let Some(guard) = resource.accept_current_request(request_id) {
                         resource.reset_retry_count();
@@ -82,13 +81,16 @@ pub(super) async fn run_fetch_page_with_id<T, E, F, Fut>(
                 return;
             }
             Err(error) => {
-                let (cancelled, still_current) = read_entity(&e, cx, |r, _| {
-                    (
-                        r.signal().map(|s| s.is_cancelled()).unwrap_or(false),
-                        r.is_current_request(request_id),
-                    )
-                })
-                .unwrap_or((true, false));
+                let (cancelled, still_current) = {
+                    let Some(e) = entity.upgrade() else { return };
+                    read_entity(&e, cx, |r, _| {
+                        (
+                            r.signal().map(|s| s.is_cancelled()).unwrap_or(false),
+                            r.is_current_request(request_id),
+                        )
+                    })
+                    .unwrap_or((true, false))
+                };
                 if cancelled || !still_current {
                     return;
                 }
@@ -117,6 +119,7 @@ pub(super) async fn run_fetch_page_with_id<T, E, F, Fut>(
                         resource.increment_retry();
                     });
                 } else {
+                    let Some(e) = entity.upgrade() else { return };
                     let _ = e.update(cx, |resource, cx| {
                         if let Some(guard) = resource.accept_current_request(request_id) {
                             resource.reset_retry_count();

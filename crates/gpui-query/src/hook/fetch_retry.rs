@@ -146,11 +146,12 @@ async fn run_query_retry_loop<T, E, Out, F, Fut>(
                 return;
             }
             Err(error) => {
-                let Some(e) = entity.upgrade() else {
-                    return;
+                let still_current = {
+                    let Some(e) = entity.upgrade() else {
+                        return;
+                    };
+                    read_entity(&e, cx, |r, _| r.is_current_request(request_id)).unwrap_or(false)
                 };
-                let still_current =
-                    read_entity(&e, cx, |r, _| r.is_current_request(request_id)).unwrap_or(false);
                 if !still_current {
                     return;
                 }
