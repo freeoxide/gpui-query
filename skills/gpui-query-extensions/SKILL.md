@@ -386,9 +386,10 @@ pub trait HttpBackend: Send + Sync {
     type Error: std::error::Error + Send + Sync + 'static;
     fn fetch(&self, url: &str, conditionals: Conditionals)
         -> impl Future<Output = Result<BackendResponse, Self::Error>> + MaybeSend;
+    fn forwards_request_headers(&self) -> bool { false }
     fn fetch_with_headers(&self, url: &str, conditionals: Conditionals, request_headers: &http::HeaderMap)
         -> impl Future<Output = Result<BackendResponse, Self::Error>> + MaybeSend {
-        async move { self.fetch(url, conditionals).await } // default drops headers; real backends must override and forward them
+        async move { self.fetch(url, conditionals).await } // default drops headers; real backends must override, forward them, and return true from forwards_request_headers
     }
 }
 ```
@@ -437,7 +438,7 @@ pub enum HttpError {
 
 **Concurrency:** all state sits behind a single `std::sync::Mutex` (metadata and body for one entry are stored and replaced together, so a concurrent store can never split a pair). A guard is acquired, the needed value is **cloned out, and the guard dropped before any `.await` point**, so the cache never holds a `std` mutex across `.await`. It is `Send + Sync` and requires **no tokio** (works on GPUI's `background_executor`, tokio, or anything else).
 
-**Caps and `Vary`:** `new` defaults to 1,000 stored variants and an 8 MiB per-body cap; `with_max_entries(None)` / `with_max_body_bytes(None)` removes a cap. A body over the cap is returned to the caller with `CachePolicy::NoCache` and `None` meta but is not stored (the cap bounds retention, not download size). A cacheable response with `Vary` stores one variant per distinct set of selecting header values supplied via `fetch_with_headers`; only the variant whose snapshot matches the request headers is served, and a `304` refreshes that variant only. `Vary: *` and malformed `Vary` values are served but never stored. `fetch` delegates with an empty header map.
+**Caps and `Vary`:** `new` defaults to 1,000 stored variants and an 8 MiB per-body cap; `with_max_entries(None)` / `with_max_body_bytes(None)` removes a cap. A body over the cap is returned to the caller with `CachePolicy::NoCache` and `None` meta but is not stored (the cap bounds retention, not download size). A cacheable response with `Vary` stores one variant per distinct set of selecting header values supplied via `fetch_with_headers`; only the variant whose snapshot matches the request headers is served, and a `304` refreshes that variant only. `Vary: *` and malformed `Vary` values are served but never stored. `fetch` delegates with an empty header map. When a backend reports `forwards_request_headers` as `false` and the request carries headers, the cache fails closed: it declines to store a `Vary` response and evicts the variant on a `304` that updates `Vary`, returning `CachePolicy::NoCache` instead of poisoning a variant.
 
 `CacheMeta` round-trips through persistence: a non-zero `stale_for` reconstructs `StaleWhileRevalidate`, a non-zero `fresh_for` reconstructs `Ttl`, both-zero collapses to `NoCache` (mirroring `fresh_for_from_policy` / `stale_for_from_policy`).
 
@@ -455,12 +456,15 @@ impl ReqwestBackend {
 }
 impl HttpBackend for ReqwestBackend {
     type Error = reqwest::Error;
+    fn forwards_request_headers(&self) -> bool;
     fn fetch(&self, url: &str, conditionals: Conditionals)
+        -> impl Future<Output = Result<BackendResponse, reqwest::Error>> + MaybeSend;
+    fn fetch_with_headers(&self, url: &str, conditionals: Conditionals, request_headers: &http::HeaderMap)
         -> impl Future<Output = Result<BackendResponse, reqwest::Error>> + MaybeSend;
 }
 ```
 
-The request is built **synchronously** (no `.await`), with `If-None-Match` / `If-Modified-Since` attached when present; the `send` + `bytes()` half is returned as the future. `ReqwestBackend` also overrides `fetch_with_headers`: caller headers are applied first, then the conditionals, so a conditional wins over a same-named caller header. This eager build keeps it `Send` on native targets even where `reqwest::RequestBuilder` is `!Send`. The client is reused across requests (configure TLS provider, timeouts, proxies on the `reqwest::Client` before wrapping).
+The request is built **synchronously** (no `.await`), with `If-None-Match` / `If-Modified-Since` attached when present; the `send` + `bytes()` half is returned as the future. `ReqwestBackend` also overrides `fetch_with_headers` and returns `true` from `forwards_request_headers`. Caller-supplied `If-None-Match` and `If-Modified-Since` headers are stripped before sending because the cache owns revalidation, and only the cache's own conditionals are inserted. This eager build keeps it `Send` on native targets even where `reqwest::RequestBuilder` is `!Send`. The client is reused across requests (configure TLS provider, timeouts, proxies on the `reqwest::Client` before wrapping).
 
 `reqwest` is *one* possible backend. Any client that can do a conditional `GET` and produce status + headers + body can `impl HttpBackend` and feed `HttpCache::new`.
 

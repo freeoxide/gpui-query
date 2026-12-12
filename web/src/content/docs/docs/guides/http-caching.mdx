@@ -93,6 +93,9 @@ pub trait HttpBackend: Send + Sync {
         url: &str,
         conditionals: Conditionals,
     ) -> impl Future<Output = Result<BackendResponse, Self::Error>> + MaybeSend;
+    fn forwards_request_headers(&self) -> bool {
+        false
+    }
     fn fetch_with_headers(
         &self,
         url: &str,
@@ -106,7 +109,7 @@ pub trait HttpBackend: Send + Sync {
 
 The future is bound by `MaybeSend` (re-exported from `gpui_query_http`): exactly `Send` on native targets, a no-op bound on `wasm32`, so browser backends whose JS-interop futures are `!Send` still implement `HttpBackend`. Dispatch is static (`HttpCache<B: HttpBackend>`), so there is no `Box<dyn>` overhead, and the cache never requires `tokio`.
 
-`HttpBackend::fetch_with_headers` has a default body that delegates to `fetch`, so existing implementations keep compiling. That default drops the request headers, which silently disables `Vary` matching, so a real backend must override it and forward the headers. `ReqwestBackend` does: it applies the caller headers first, then the conditional headers, so a conditional still wins if a caller passes the same name.
+`HttpBackend::fetch_with_headers` has a default body that delegates to `fetch`, so existing implementations keep compiling. That default drops the request headers, so a real backend must override it, forward the headers, and return `true` from `forwards_request_headers`. When a backend reports `false` and the request carries headers, the cache fails closed: it declines to store a `Vary` response and evicts the variant on a `304` that updates `Vary`, returning `CachePolicy::NoCache` instead of poisoning a variant. `ReqwestBackend` forwards headers and strips caller-supplied `If-None-Match` and `If-Modified-Since` because the cache owns revalidation, then inserts only its own conditionals.
 
 ## Persisting ETags for cheap 304s
 

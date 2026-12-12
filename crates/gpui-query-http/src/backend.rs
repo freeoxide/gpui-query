@@ -70,11 +70,19 @@ pub trait HttpBackend: Send + Sync {
         conditionals: Conditionals,
     ) -> impl Future<Output = Result<BackendResponse, Self::Error>> + MaybeSend;
 
+    /// Returns `true` when `fetch_with_headers` forwards caller headers to the origin.
+    fn forwards_request_headers(&self) -> bool {
+        false
+    }
+
     /// Performs a conditional `GET`, forwarding `request_headers`.
     ///
     /// The default delegates to [`fetch`](Self::fetch) and drops
     /// `request_headers`; backends that can send arbitrary request headers
-    /// must override this method and forward them.
+    /// must override this method, forward them, and return `true` from
+    /// [`forwards_request_headers`](Self::forwards_request_headers). Otherwise
+    /// the cache declines to store a `Vary` response for a request with
+    /// headers, so a dropped header cannot poison a variant.
     fn fetch_with_headers(
         &self,
         url: &str,

@@ -48,7 +48,7 @@ Plain-query fetch tasks are `.detach()`ed: the signal + guard already prevent st
 ```rust
 use gpui_query::{use_query, QueryClient};
 
-// Once, at app startup. Without it, every hook logs a warning in debug
+// Once, at app startup. Without it, every construction hook logs a warning in debug
 // builds and falls back to a standalone entity (no shared cache, no GC, no
 // bulk ops), in every build mode, and never panics for a missing client.
 // Always set it.

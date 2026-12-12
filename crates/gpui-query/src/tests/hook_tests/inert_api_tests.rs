@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
 use crate::core::{
-    CachePolicy, InfiniteQueryResource, QueryError, QueryResource, QueryStatus, RefetchTrigger,
-    RetryPolicy,
+    CachePolicy, InfiniteQueryResource, MutationResource, MutationStatus, QueryError,
+    QueryResource, QueryStatus, RefetchTrigger, RetryPolicy,
 };
 use crate::hook::*;
 use crate::tests::test_support::*;
@@ -448,5 +448,170 @@ fn test_use_query_without_query_client_falls_back_without_panic(cx: &mut TestApp
         let resource = harness.read(cx).entity.read(cx);
         assert_eq!(resource.status(), QueryStatus::Success);
         assert_eq!(resource.data(), Some(&7));
+    });
+}
+#[gpui::test]
+fn test_use_query_unsignalled_opts_retries_according_to_retry_policy(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+
+    let fetch_count = Arc::new(Mutex::new(0u32));
+    let fc = fetch_count.clone();
+
+    struct H {
+        entity: Entity<QueryResource<&'static str, QueryError>>,
+    }
+
+    let harness = cx.new(|cx| {
+        let opts = QueryOptions::new("unsignalled-opts-retry")
+            .cache_policy(CachePolicy::Ttl { ttl_ms: 60_000 })
+            .retry_policy(RetryPolicy::new(1).with_delay(0));
+        let (entity, _sub) = use_query_unsignalled_opts(
+            opts,
+            move || {
+                let fc = fc.clone();
+                async move {
+                    let mut n = fc.lock().unwrap();
+                    *n += 1;
+                    if *n == 1 {
+                        Err::<&'static str, _>(QueryError::response("first failed"))
+                    } else {
+                        Ok::<_, QueryError>("recovered-data")
+                    }
+                }
+            },
+            cx,
+        );
+        H { entity }
+    });
+
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        let resource = harness.read(cx).entity.read(cx);
+        assert_eq!(resource.status(), QueryStatus::Success);
+        assert_eq!(resource.data(), Some(&"recovered-data"));
+    });
+    assert_eq!(
+        *fetch_count.lock().unwrap(),
+        2,
+        "unsignalled opts must retry once according to retry_policy"
+    );
+}
+
+#[gpui::test]
+fn test_force_on_fresh_success_remount_triggers_new_fetch(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+
+    let fetch_count = Arc::new(Mutex::new(0u32));
+    let fc = fetch_count.clone();
+
+    struct H {
+        entity: Entity<QueryResource<&'static str, QueryError>>,
+    }
+
+    let harness = cx.new(|cx| {
+        let (entity, _sub) = use_query(
+            QueryOptions::new("force-fresh-remount")
+                .cache_policy(CachePolicy::Ttl { ttl_ms: 60_000 }),
+            move |_signal| {
+                let fc = fc.clone();
+                async move {
+                    *fc.lock().unwrap() += 1;
+                    Ok::<_, QueryError>("first-data")
+                }
+            },
+            cx,
+        );
+        H { entity }
+    });
+
+    cx.run_until_parked();
+    assert_eq!(*fetch_count.lock().unwrap(), 1);
+
+    let fc2 = fetch_count.clone();
+    let harness2 = cx.new(|cx| {
+        let (entity, _sub) = use_query(
+            QueryOptions::new("force-fresh-remount")
+                .cache_policy(CachePolicy::Ttl { ttl_ms: 60_000 })
+                .force(),
+            move |_signal| {
+                let fc2 = fc2.clone();
+                async move {
+                    *fc2.lock().unwrap() += 1;
+                    Ok::<_, QueryError>("second-data")
+                }
+            },
+            cx,
+        );
+        assert_eq!(
+            entity.entity_id(),
+            harness.read(cx).entity.entity_id(),
+            "remount must reuse the cached entity"
+        );
+        H { entity }
+    });
+
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        let resource = harness2.read(cx).entity.read(cx);
+        assert_eq!(resource.status(), QueryStatus::Success);
+        assert_eq!(resource.data(), Some(&"second-data"));
+    });
+    assert_eq!(
+        *fetch_count.lock().unwrap(),
+        2,
+        "force must refetch a fresh Success entry on remount"
+    );
+}
+
+#[gpui::test]
+fn test_use_infinite_query_without_query_client_falls_back_without_panic(cx: &mut TestAppContext) {
+    struct H {
+        entity: Entity<InfiniteQueryResource<Vec<i32>, QueryError>>,
+    }
+
+    let harness = cx.new(|cx| {
+        let (entity, _sub) = use_infinite_query(
+            InfiniteQueryOptions::new("infinite-no-client-fallback")
+                .cache_policy(CachePolicy::Ttl { ttl_ms: 0 }),
+            |_last_page| async move { Ok::<_, QueryError>((vec![1], true)) },
+            cx,
+        );
+        H { entity }
+    });
+
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        let resource = harness.read(cx).entity.read(cx);
+        assert_eq!(resource.status(), QueryStatus::Success);
+        assert_eq!(resource.pages().len(), 1);
+    });
+}
+
+#[gpui::test]
+fn test_use_mutation_without_query_client_falls_back_without_panic(cx: &mut TestAppContext) {
+    struct H {
+        mutation: Entity<MutationResource<String, String, QueryError>>,
+    }
+
+    let harness = cx.new(|cx| {
+        let (entity, _sub) = use_mutation::<String, String, QueryError, _>((), cx);
+        mutate(
+            &entity,
+            "vars".to_string(),
+            move |_v| async move { Ok::<_, QueryError>("done".to_string()) },
+            cx,
+        );
+        H { mutation: entity }
+    });
+
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        let resource = harness.read(cx).mutation.read(cx);
+        assert_eq!(resource.status(), MutationStatus::Success);
+        assert_eq!(resource.data(), Some(&"done".to_string()));
     });
 }
