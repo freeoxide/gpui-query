@@ -47,11 +47,16 @@ pub struct QueryOptions {
     pub keep_previous_data: bool,
     /// When `true`, `use_query` bypasses freshness checks (`QueryFetchMode::Force`).
     pub force_fetch: bool,
-    /// Reserved: stored but not consumed.
+    /// On-mount fetch trigger for `use_query` and `use_query_unsignalled_opts`:
+    /// `Never` skips the mount fetch unless `force_fetch` is set; `IfStale` and
+    /// `Always` (default) fetch on mount when not already loading, letting the
+    /// cache check short-circuit a fresh `Success` while `Idle`, stale or expired
+    /// `Success`, and `Failure` refetch. `force_fetch` overrides freshness and
+    /// `Never`.
     pub refetch_on_mount: RefetchTrigger,
-    /// Reserved: stored but not consumed.
+    /// Reserved: stored but not consumed; window-focus refetching is not implemented.
     pub refetch_on_window_focus: RefetchTrigger,
-    /// Reserved: stored but not consumed.
+    /// Reserved: stored but not consumed; reconnect refetching is not implemented.
     pub refetch_on_reconnect: RefetchTrigger,
 }
 
@@ -92,6 +97,7 @@ macro_rules! impl_query_options_builders {
                 self
             }
 
+            /// Reserved: GC runs off `QueryClient::with_gc_time`; setting this has no effect today.
             pub fn gc_time(mut self, ms: u64) -> Self {
                 self.gc_time_ms = ms;
                 self
@@ -163,7 +169,7 @@ impl From<(crate::core::QueryKey, CachePolicy, RequestPolicy)> for QueryOptions 
 pub struct MutationOptions {
     /// Default: no retries.
     pub retry_policy: RetryPolicy,
-    /// Default: 300_000.
+    /// Default 300_000; reserved: GC runs off `QueryClient::with_gc_time`, so this field has no effect today.
     pub gc_time_ms: u64,
 }
 
@@ -182,6 +188,7 @@ impl MutationOptions {
         self
     }
 
+    /// Reserved: GC runs off `QueryClient::with_gc_time`; setting this has no effect today.
     pub fn gc_time(mut self, ms: u64) -> Self {
         self.gc_time_ms = ms;
         self
@@ -256,7 +263,7 @@ pub struct InfiniteQueryOptions {
     /// Default: 50; oldest pages are evicted beyond it.
     pub max_pages: Option<usize>,
     pub retry_policy: RetryPolicy,
-    /// Default: 300_000.
+    /// Default 300_000; reserved: GC runs off `QueryClient::with_gc_time`, so this field has no effect today.
     pub gc_time_ms: u64,
 }
 

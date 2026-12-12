@@ -1,12 +1,10 @@
-//! Plain `#[test]`s: the futures do no real async work, so `pollster::block_on` suffices.
-
 use std::collections::HashMap;
 
 use gpui_query::client::{
     PERSIST_VERSION, PersistError, PersistSnapshot, PersistedEntry, Persister,
 };
 use gpui_query::core::CachePolicy;
-use gpui_query_persist::{FilePersister, PersistFormat};
+use gpui_query_persist::{DEFAULT_MAX_LOAD_BYTES, FilePersister, PersistFormat};
 
 fn sample_snapshot() -> PersistSnapshot {
     let mut entries = HashMap::new();
@@ -362,4 +360,163 @@ fn file_persister_second_instance_overwrite_stays_parseable() {
     let loaded = pollster::block_on(b.load()).expect("load");
     assert!(loaded.entries.is_empty(), "last writer wins whole-file");
     assert_eq!(loaded.version, PERSIST_VERSION);
+}
+
+#[cfg(unix)]
+#[test]
+fn file_persister_new_nested_dirs_are_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("a/b/cache.json");
+    let p = FilePersister::json(&path);
+
+    pollster::block_on(p.save(&sample_snapshot())).expect("save");
+
+    for sub in ["a", "a/b"] {
+        let mode = std::fs::metadata(dir.path().join(sub))
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o077,
+            0,
+            "newly created {sub} must grant no group/other access"
+        );
+        assert_ne!(
+            mode & 0o700,
+            0,
+            "newly created {sub} must grant owner access"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn file_persister_pre_existing_parent_keeps_mode_new_child_is_owner_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let shared = dir.path().join("shared");
+    std::fs::create_dir(&shared).expect("create shared");
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o755))
+        .expect("set shared mode");
+
+    let path = shared.join("child/cache.json");
+    let p = FilePersister::json(&path);
+    pollster::block_on(p.save(&sample_snapshot())).expect("save");
+
+    let shared_mode = std::fs::metadata(&shared)
+        .expect("shared metadata")
+        .permissions()
+        .mode();
+    assert_eq!(
+        shared_mode & 0o777,
+        0o755,
+        "pre-existing parent dir must keep its mode"
+    );
+    let child_mode = std::fs::metadata(shared.join("child"))
+        .expect("child metadata")
+        .permissions()
+        .mode();
+    assert_eq!(
+        child_mode & 0o077,
+        0,
+        "newly created child dir must grant no group/other access"
+    );
+    assert_ne!(
+        child_mode & 0o700,
+        0,
+        "newly created child dir must grant owner access"
+    );
+}
+
+#[test]
+fn file_persister_load_rejects_oversize_json_and_bincode() {
+    let dir = tempfile::tempdir().expect("tempdir");
+
+    for format in [PersistFormat::Json, PersistFormat::Bincode] {
+        let name = match format {
+            PersistFormat::Json => "cache.json",
+            PersistFormat::Bincode => "cache.bin",
+        };
+        let path = dir.path().join(name);
+        std::fs::write(&path, vec![b'x'; 9]).expect("write oversize");
+
+        let p = FilePersister::new(&path, format).with_max_load_bytes(8);
+        let err = pollster::block_on(p.load()).expect_err("oversize load should error");
+        assert!(
+            matches!(err, PersistError::Deserialize(_)),
+            "format {format:?}: oversize file must return Deserialize, got {err:?}"
+        );
+    }
+}
+
+#[test]
+fn file_persister_load_accepts_file_at_exact_cap_and_rejects_one_byte_over() {
+    assert_eq!(DEFAULT_MAX_LOAD_BYTES, 64 * 1024 * 1024);
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("cache.json");
+    let p = FilePersister::json(&path);
+    pollster::block_on(p.save(&sample_snapshot())).expect("save");
+
+    let len = std::fs::metadata(&path).expect("metadata").len();
+    let at_cap = FilePersister::json(&path).with_max_load_bytes(len);
+    let loaded = pollster::block_on(at_cap.load()).expect("load at exact cap");
+    assert_eq!(loaded.entries.len(), 1);
+
+    let over_cap = FilePersister::json(&path).with_max_load_bytes(len - 1);
+    let err = pollster::block_on(over_cap.load()).expect_err("load over cap should error");
+    assert!(
+        matches!(err, PersistError::Deserialize(_)),
+        "file one byte over cap must return Deserialize, got {err:?}"
+    );
+}
+
+#[test]
+fn file_persister_load_with_zero_cap_rejects_non_empty_and_allows_empty() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("cache.json");
+    std::fs::write(&path, b"x").expect("write non-empty");
+
+    let p = FilePersister::json(&path).with_max_load_bytes(0);
+    let err = pollster::block_on(p.load()).expect_err("non-empty load with zero cap should error");
+    assert!(
+        matches!(err, PersistError::Deserialize(_)),
+        "non-empty file with zero cap must return Deserialize, got {err:?}"
+    );
+
+    std::fs::write(&path, b"").expect("write empty");
+    let loaded = pollster::block_on(p.load()).expect("empty load with zero cap");
+    assert!(
+        loaded.entries.is_empty(),
+        "empty file with zero cap loads as empty"
+    );
+    assert_eq!(loaded.version, PERSIST_VERSION);
+}
+
+#[test]
+fn file_persister_in_cache_dir_rejects_invalid_app_names() {
+    for app_name in [
+        "",
+        ".",
+        "..",
+        "../escape",
+        "a/b",
+        "a\\b",
+        "/abs",
+        "foo\0bar",
+        "CON",
+        "nul.txt",
+        "COM1",
+        "app.",
+        "app ",
+    ] {
+        match FilePersister::in_cache_dir(app_name) {
+            Err(PersistError::BadPath(_)) => {}
+            Err(other) => panic!("expected BadPath for {app_name:?}, got {other:?}"),
+            Ok(_) => panic!("expected BadPath for {app_name:?}, got a persister"),
+        }
+    }
 }

@@ -75,6 +75,12 @@ let (body, policy, meta) = cache.fetch("/api/users/42").await?;
 
 `HttpCache::fetch(&self, url: &str) -> Result<(Bytes, CachePolicy, Option<CacheMeta>), HttpError>` returns the body, the policy in effect for this response, and the cached `CacheMeta` when the entry is cacheable.
 
+`HttpCache::fetch_with_headers(&self, url: &str, request_headers: &http::HeaderMap)` returns the same triple and also takes the request headers used for `Vary` matching. `fetch` delegates to it with an empty header map, so pass selecting headers such as `Accept-Language` through `fetch_with_headers` when your API varies responses by header.
+
+Storage sits behind a single `Mutex`: metadata and body for one entry are stored and replaced together, and guards are cloned out and dropped before any `.await`. `HttpCache::new` defaults to 1,000 stored variants and an 8 MiB per-body cap. Tune both at construction with the consuming builders `with_max_entries(Some(1_000))` and `with_max_body_bytes(Some(8 * 1024 * 1024))`; pass `None` to either builder for no limit on that axis. A body over the cap is still returned to the caller, with `CachePolicy::NoCache` and `None` meta, but nothing is stored for it.
+
+`Vary` support: a cacheable `200` response that sends `Vary` stores one variant per distinct set of selecting header values, and a later request matches only the variant whose snapshot equals its own headers. A `304` refreshes the matched variant only. `Vary: *` and malformed `Vary` values are served to the caller but never stored.
+
 ### The `HttpBackend` trait
 
 `HttpBackend` is a trait that abstracts a single conditional `GET`. The crate ships one optional backend, `ReqwestBackend`, behind the `reqwest` cargo feature; `reqwest` is never a hard dependency. Any other request library can implement `HttpBackend` and plug into `HttpCache::new`:
@@ -87,10 +93,23 @@ pub trait HttpBackend: Send + Sync {
         url: &str,
         conditionals: Conditionals,
     ) -> impl Future<Output = Result<BackendResponse, Self::Error>> + MaybeSend;
+    fn forwards_request_headers(&self) -> bool {
+        false
+    }
+    fn fetch_with_headers(
+        &self,
+        url: &str,
+        conditionals: Conditionals,
+        request_headers: &http::HeaderMap,
+    ) -> impl Future<Output = Result<BackendResponse, Self::Error>> + MaybeSend {
+        async move { self.fetch(url, conditionals).await }
+    }
 }
 ```
 
 The future is bound by `MaybeSend` (re-exported from `gpui_query_http`): exactly `Send` on native targets, a no-op bound on `wasm32`, so browser backends whose JS-interop futures are `!Send` still implement `HttpBackend`. Dispatch is static (`HttpCache<B: HttpBackend>`), so there is no `Box<dyn>` overhead, and the cache never requires `tokio`.
+
+`HttpBackend::fetch_with_headers` has a default body that delegates to `fetch`, so existing implementations keep compiling. That default drops the request headers, so a real backend must override it, forward the headers, and return `true` from `forwards_request_headers`. When a backend reports `false` and the request carries headers, the cache fails closed: it declines to store a `Vary` response and evicts the variant on a `304` that updates `Vary`, returning `CachePolicy::NoCache` instead of poisoning a variant. `ReqwestBackend` forwards headers and strips caller-supplied `If-None-Match` and `If-Modified-Since` because the cache owns revalidation, then inserts only its own conditionals.
 
 ## Persisting ETags for cheap 304s
 

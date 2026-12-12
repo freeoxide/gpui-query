@@ -367,7 +367,7 @@ Only `Success` entries with a registered serializer are persisted; the typed rou
 
 `PreparedFetch` holds an entity, request ID, and signal for imperative one-shot fetches that you complete manually.
 
-Garbage collection runs on idle resources older than `gc_time_ms` (default: 5 minutes). Configurable per-query via `QueryOptions::gc_time_ms()`.
+Garbage collection runs on idle resources older than the client GC time (default: 5 minutes). Configure it client-wide with `QueryClient::with_gc_time`; the per-options `gc_time_ms` fields are reserved and have no effect today.
 
 ## claude code skills
 

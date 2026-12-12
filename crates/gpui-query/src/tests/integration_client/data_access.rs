@@ -1,3 +1,4 @@
+#[cfg(feature = "persist")]
 use std::sync::Mutex;
 
 use gpui::{BorrowAppContext as _, TestAppContext};

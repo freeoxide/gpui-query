@@ -1,7 +1,7 @@
 # Website (Astro + Starlight)
 
 This is the gpui-query website: a static Astro + Starlight site deployed to
-Cloudflare Pages. The migration from TanStack Start + Docusaurus is complete —
+Cloudflare Pages. The migration from TanStack Start + Docusaurus is complete:
 do **not** reintroduce Vite+, TanStack Start, or Docusaurus.
 
 ## Commands (run from `web/`)
@@ -11,7 +11,6 @@ do **not** reintroduce Vite+, TanStack Start, or Docusaurus.
 - `bun run build` — full production build: OG images → `astro build` → Pagefind
   index → `llms.txt` / `.md` alternatives. Output is `dist/client/`.
 - `bun run preview` — serve the built site.
-- `astro check` — type-check `.astro` / `.tsx` sources.
 
 ## Layout
 
@@ -20,12 +19,12 @@ do **not** reintroduce Vite+, TanStack Start, or Docusaurus.
 - `src/content/blog/**` — blog posts (MDX).
 - `src/layouts/BaseLayout.astro` — app shell; `src/styles/starlight.css` — docs
   theme layered on shared tokens.
-- Interactive UI stays as React islands (`client:load` / `client:idle`).
+- Interactive UI is native Astro with inline `<script>` blocks; there are no React islands.
 - Package manager is **bun**.
 
 ## Conventions
 
-- Canonical URLs are no-trailing-slash; `build.format: "file"` keeps output flat.
+- Canonical URLs are no-trailing-slash; `build.format: "directory"` with `trailingSlash: "ignore"` keeps output in directories so both `/docs` and `/docs/` serve.
 - Shared design tokens live in `../shared/tokens.css` — consume them, don't
   recolor.
 - Docs internal links must sit under `/docs/**` (root-absolute `/api/...` links

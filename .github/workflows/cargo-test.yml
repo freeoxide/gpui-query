@@ -20,12 +20,14 @@ on:
       - "crates/**"
       - "Cargo.toml"
       - ".github/workflows/**"
+      - ".github/scripts/**"
       - "justfile"
   pull_request:
     paths:
       - "crates/**"
       - "Cargo.toml"
       - ".github/workflows/**"
+      - ".github/scripts/**"
       - "justfile"
 
 concurrency:
@@ -45,9 +47,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libx11-xcb-dev libxkbcommon-x11-dev
 
       # xattr 0.2.3 (via gpui -> zed-async-tar) references libc::ENOATTR,
-      # removed on Linux in libc 0.2.190; drop once zed-async-tar moves off xattr 0.2.x.
-      - name: Pin libc below the ENOATTR removal
-        run: cargo update -p libc --precise 0.2.189
+      # removed in libc 0.2.190; the script keeps a fresh lockfile resolvable.
+      - name: Pin dependencies below the libc ENOATTR removal
+        run: .github/scripts/pin-deps.sh
 
       # No `workspaces` override: the repo root is the workspace root, so the
       # default "." already caches the workspace target dir (same rationale
@@ -65,17 +67,29 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       # xattr 0.2.3 (via gpui -> zed-async-tar) references libc::ENOATTR,
-      # removed on Linux in libc 0.2.190; drop once zed-async-tar moves off xattr 0.2.x.
-      - name: Pin libc below the ENOATTR removal
-        run: cargo update -p libc --precise 0.2.189
+      # removed in libc 0.2.190; the script keeps a fresh lockfile resolvable.
+      - name: Pin dependencies below the libc ENOATTR removal
+        run: .github/scripts/pin-deps.sh
 
       # No apt step and no `workspaces` override, matching wasm-check.yml:
       # only test executables link against X11/XCB, and neither a release
       # build (rlibs) nor clippy (check mode) links one.
       - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint core feature
+        run: cargo clippy -p gpui-query --no-default-features --features core --all-targets -- -D warnings
+
+      - name: Lint client feature
+        run: cargo clippy -p gpui-query --no-default-features --features client --all-targets -- -D warnings
+
+      - name: Lint hook feature
+        run: cargo clippy -p gpui-query --no-default-features --features hook --all-targets -- -D warnings
 
       - name: Build all features (release)
         run: cargo build --all-features --release

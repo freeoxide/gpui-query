@@ -57,7 +57,7 @@ pub struct MutationResource<V, T, E = QueryError> {
     signal: Option<QuerySignal>,
     /// Stored so a replacement mutation or entity drop aborts the prior
     /// in-flight task instead of leaving it detached.
-    #[cfg(feature = "client")]
+    #[cfg(feature = "hook")]
     #[serde(skip)]
     pub(crate) current_task: crate::core::current_task::CurrentTask,
 }
@@ -83,7 +83,7 @@ impl<V, T, E> MutationResource<V, T, E> {
             retry_policy,
             last_updated_at_ms: None,
             signal: None,
-            #[cfg(feature = "client")]
+            #[cfg(feature = "hook")]
             current_task: crate::core::current_task::CurrentTask::default(),
         }
     }
@@ -259,7 +259,7 @@ impl<V, T, E> MutationResource<V, T, E> {
     }
 }
 
-#[cfg(feature = "client")]
+#[cfg(feature = "hook")]
 impl<V, T, E> MutationResource<V, T, E> {
     pub(crate) fn set_current_task(&mut self, task: gpui::Task<()>) {
         self.current_task.set(task);

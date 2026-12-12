@@ -89,11 +89,22 @@ where
     };
 
     entity.update(cx, |resource, cx| {
-        if let Some(max) = max_pages {
-            resource.set_max_pages(Some(max));
+        let incoming_max_pages = match max_pages {
+            Some(0) => None,
+            other => other,
+        };
+        let mut changed = false;
+        if resource.max_pages() != incoming_max_pages {
+            resource.set_max_pages(max_pages);
+            changed = true;
         }
-        resource.set_retry_policy(retry_policy);
-        cx.notify();
+        if resource.retry_policy() != &retry_policy {
+            resource.set_retry_policy(retry_policy.clone());
+            changed = true;
+        }
+        if changed {
+            cx.notify();
+        }
     });
 
     let observer = InfiniteQueryObserver::new(&entity);

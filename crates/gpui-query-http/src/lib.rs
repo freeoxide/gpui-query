@@ -428,7 +428,8 @@ mod tests {
         let text = err.to_string();
         assert!(text.ends_with("...[truncated]"));
         assert!(
-            text.len() <= "invalid max-age value: ".len() + ERROR_VALUE_MAX_BYTES + "...[truncated]".len()
+            text.len()
+                <= "invalid max-age value: ".len() + ERROR_VALUE_MAX_BYTES + "...[truncated]".len()
         );
     }
 

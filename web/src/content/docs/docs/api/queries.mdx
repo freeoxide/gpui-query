@@ -21,7 +21,7 @@ where
     Fut: Future<Output = Result<T, E>> + Send + 'static,
 ```
 
-This is the primary hook. Call it in your component's constructor, not in `render`. It gets or creates a `QueryResource` entity from the global `QueryClient`, sets up an observer that re-renders your component on status changes and data writes, and spawns an async fetch if the resource is idle.
+This is the primary hook. Call it in your component's constructor, not in `render`. It gets or creates a `QueryResource` entity from the global `QueryClient`, sets up an observer that re-renders your component on status changes and data writes, and spawns a mount fetch unless `refetch_on_mount` is `Never` (see `QueryOptions` below). A mount fetch starts only when the resource is not already loading, and the cache check still short-circuits a fresh `Success` unless `force()` is set.
 
 The fetcher receives a `QuerySignal` for cooperative cancellation. Check `signal.is_cancelled()` periodically in long-running fetchers and abort early when possible.
 
@@ -67,7 +67,7 @@ let (users, _sub) = use_query(
 You can pass a `&str`, `String`, or `QueryKey` directly as the first argument because `QueryOptions` implements `From` for all three.
 
 :::caution
-The `QueryClient` must be initialized before calling `use_query`. In debug builds, the hook panics if `cx.set_global::<QueryClient>()` was never called. In release builds, it falls back to a standalone entity with no shared caching or garbage collection.
+The `QueryClient` must be initialized before calling `use_query`. If `cx.set_global::<QueryClient>()` was never called, the hook logs a warning in debug builds and falls back to a standalone entity with no shared caching or garbage collection, in every build mode. It never panics for a missing client.
 :::
 
 ## use_query_unsignalled
@@ -375,7 +375,6 @@ let opts = QueryOptions::new("users")
     .cache_policy(CachePolicy::Ttl { ttl_ms: 300_000 })
     .request_policy(RequestPolicy::LatestWins)
     .retry_policy(RetryPolicy::new(3).with_exponential_backoff())
-    .gc_time(600_000)
     .force();
 ```
 
@@ -387,8 +386,11 @@ let opts = QueryOptions::new("users")
 | `request_policy(p)` | `LatestWins` | How concurrent requests are handled |
 | `retry_policy(p)` | 3 retries, exponential backoff | Automatic retry on failure |
 | `gc_time(ms)` | `300_000` (5 min) | Reserved: not consumed today. Cache retention is configured client-wide via `QueryClient::with_gc_time` |
-| `force()` | `false` | Bypass cache on the next fetch |
+| `force()` | `false` | Bypass cache on the mount fetch and override `refetch_on_mount: Never` |
 | `keep_previous()` | `false` | Reserved: stored but not consumed; no effect today |
+| `refetch_on_mount` (field) | `RefetchTrigger::Always` | `Never` skips the mount fetch unless `force()` is set. `IfStale` and the default `Always` fetch on mount when not already loading: a fresh `Success` short-circuits, while `Idle`, stale or expired `Success`, and `Failure` refetch |
+| `refetch_on_window_focus` (field) | `RefetchTrigger::Always` | Reserved: stored but not consumed; window-focus refetching is not implemented |
+| `refetch_on_reconnect` (field) | `RefetchTrigger::Always` | Reserved: stored but not consumed; reconnect refetching is not implemented |
 
 See [Caching](/docs/guides/caching) for details on cache policies and GC behavior. See [Retry](/docs/guides/retry) for retry configuration.
 

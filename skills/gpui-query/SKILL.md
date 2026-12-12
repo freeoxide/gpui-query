@@ -48,10 +48,10 @@ Plain-query fetch tasks are `.detach()`ed: the signal + guard already prevent st
 ```rust
 use gpui_query::{use_query, QueryClient};
 
-// Once, at app startup. In debug builds the `use_query` family panics without
-// this (`use_infinite_query` / `use_mutation` fall back silently); release
-// builds always fall back to standalone entities (no shared cache, no GC, no
-// bulk ops). Always set it.
+// Once, at app startup. Without it, every construction hook logs a warning in debug
+// builds and falls back to a standalone entity (no shared cache, no GC, no
+// bulk ops), in every build mode, and never panics for a missing client.
+// Always set it.
 cx.set_global(QueryClient::new());
 
 struct UserList {
@@ -119,8 +119,10 @@ let (entity, _sub) = use_query_with_policy(
 | `.cache_policy(p)` | Per-query cache policy (default `Ttl { ttl_ms: 60_000 }`). |
 | `.request_policy(p)` | `LatestWins` (default) or `IgnoreWhileLoading`. |
 | `.retry_policy(p)` | Per-query retry (default 3 + exponential). Installed onto the entity; without a hook the resource starts at `RetryPolicy::no_retries()`. |
-| `.force()` | `force_fetch = true` → bypass cache freshness, always fetch. |
+| `.force()` | `force_fetch = true`: bypass cache freshness on the mount fetch and override `refetch_on_mount: Never`. |
 | `.gc_time(ms)` / `.keep_previous()` | **Reserved / forward-compat.** Stored, NOT consumed today (GC runs off `QueryClient::with_gc_time`). |
+| `refetch_on_mount` field | `Never` skips the mount fetch unless `force()` is set. `IfStale` and the default `Always` fetch on mount when not already loading: a fresh `Success` short-circuits, while `Idle`, stale or expired `Success`, and `Failure` refetch. |
+| `refetch_on_window_focus` / `refetch_on_reconnect` fields | **Reserved.** Stored, NOT consumed today; window-focus and reconnect refetching are not implemented. |
 
 **Imperative refetch** on an existing entity (button click, timer, after invalidation): `fetch_query(&entity, || async { ... }, cx)`. Variants: `fetch_query_with_policy` (server-wins) and `fetch_query_with_signal` (`FnOnce(QuerySignal) -> Fut`; **no retries** because `FnOnce` is consumed on first call).
 
@@ -232,7 +234,7 @@ fetch_next_page_infinite(&self.feed, |last| async move { /* same shape */ }, cx)
 // Backward: fetch_previous_page_infinite(&entity, |first| async move { ... }, cx);
 ```
 
-`InfiniteQueryOptions`: `.max_pages(n)` (default `Some(50)`, bounded to prevent unbounded growth), `.unbounded_pages()` (`None`, never evict; use with caution), plus `.cache_policy()` / `.retry_policy()` / `.gc_time()` builders. Construct via `InfiniteQueryOptions::new(key)` or `InfiniteQueryOptions::from("feed")`.
+`InfiniteQueryOptions`: `.max_pages(n)` (default `Some(50)`, bounded to prevent unbounded growth), `.unbounded_pages()` (`None`, never evict; use with caution), plus `.cache_policy()` / `.retry_policy()` / `.gc_time()` builders (`.gc_time()` is reserved; GC runs off `QueryClient::with_gc_time`). Construct via `InfiniteQueryOptions::new(key)` or `InfiniteQueryOptions::from("feed")`.
 
 `InfiniteQueryResource<T, E>` accessors:
 
@@ -428,7 +430,7 @@ let sub = QueryObserver::new(&entity)
 
 - **Inclusive TTL boundary.** `is_fresh(age)` is `age <= ttl_ms` (not `<`), the opposite of HTTP `max-age`. A `Ttl { ttl_ms: 1000 }` is still fresh at exactly 1000ms. Watch for off-by-one when translating server `Cache-Control`.
 - **Empty-key panic.** `QueryKey::new(iter::empty())` panics unconditionally in all build modes. Use `from_single` / `From<&str>` / guard the iterator at the call site.
-- **`QueryClient` required in debug.** `use_query_manual` (and the `use_query` / `use_query_with_policy` / `use_query_unsignalled` / `use_query_manual_opts` hooks that delegate to it) **panics** in debug builds if no global `QueryClient` is set; release silently falls back to a standalone entity. `use_infinite_query` and `use_mutation` do NOT panic: in debug `use_infinite_query` prints an `eprintln!` warning and falls back to a standalone entity, and `use_mutation` silently skips client registration (so no shared cache, no GC, no bulk ops, no `use_mutation_state`). Always `cx.set_global(QueryClient::new())` at startup.
+- **`QueryClient` missing is a warning, not a panic.** With no global `QueryClient` set, `use_query_manual` (and the `use_query` family delegating to it) and `use_infinite_query` print an `eprintln!` warning in debug builds and fall back to a standalone entity in every build mode (no shared cache, no GC, no bulk ops); `use_mutation` also prints a debug warning and skips client registration, so `use_mutation_state` returns empty. No hook panics for a missing client. Always `cx.set_global(QueryClient::new())` at startup.
 - **Subscription drop kills observation.** Every hook returns `(Entity, Subscription)`; `use_query_select` returns a 3-tuple with two subs. Bind them as struct fields (`_subscription`), not temporaries, or the component freezes after first render.
 - **`WeakEntity` silent discard.** Async tasks capture `entity.downgrade()`. If the owning component unmounts mid-fetch, `weak.upgrade()` returns `None` and the result is silently discarded; no callback fires. Mutations are the exception: `on_settled(None, None)` / `on_error` still fire as a safety net. For completion guarantees on queries, use `fetch_query_with_signal` with your own handling.
 - **`QueryResource::new` starts with `no_retries()`.** The `use_query` hook installs the real `RetryPolicy` from options; if you construct resources directly (or call `fetch_query` on a manually-made entity), set it yourself via `entity.update(cx, |r, _| r.set_retry_policy(p))`.

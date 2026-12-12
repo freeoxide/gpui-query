@@ -34,7 +34,8 @@ pub use observer::{
 #[cfg(feature = "persist")]
 pub use persist::{
     NoopPersister, PERSIST_VERSION, PersistError, PersistFilter, PersistHandle, PersistOptions,
-    PersistSnapshot, PersistedEntry, Persister, SerializerRegistry, hydrate,
+    PersistSnapshot, PersistedEntry, Persister, SerializerRegistry, hydrate, hydrate_with_snapshot,
+    load_persisted, sanitize_persist_text,
 };
 pub use prepared_fetch::PreparedFetch;
 pub use time::current_time_ms;

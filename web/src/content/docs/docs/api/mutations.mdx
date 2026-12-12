@@ -255,8 +255,7 @@ Builder methods:
 use gpui_query::{MutationOptions, RetryPolicy};
 
 let opts = MutationOptions::default()
-    .retry_policy(RetryPolicy::new(3).with_exponential_backoff())
-    .gc_time(10 * 60 * 1_000); // 10 minutes
+    .retry_policy(RetryPolicy::new(3).with_exponential_backoff());
 ```
 
 ## `MutationCallbacks<T, E>`

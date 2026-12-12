@@ -25,7 +25,7 @@ export const HEADER_LINES: string[] = [
  * and the root index.md so AI agents learn the convention from the index files.
  */
 export const ALT_FORMAT_NOTE =
-  "Every page is also available as `.md` and `.txt` — append either extension to any URL above for a token-light copy of that page.";
+  "Every page is also available as `.md` and `.txt`: append either extension to any URL above for a token-light copy of that page.";
 
 /** Minimal doc shape needed to render the index list. */
 export interface IndexDoc {

@@ -153,6 +153,36 @@ pub async fn hydrate<P: Persister>(
 
 Loads the snapshot, double-checks `version == PERSIST_VERSION` (returns `VersionMismatch` otherwise), then for **every** registered deserializer walks **every** entry and lets the step decode + prime it. Returns the loaded snapshot so you can inspect entries or prime types with no registered deserializer.
 
+`hydrate` holds `&mut QueryClient` and `&mut App` across the load await, so other `update_global` leases wait until loading finishes. Inside a running app, prefer the split pair: load with no borrow held, then apply in a short lease. `hydrate` still exists and delegates over the pair, so it stays fine before the client becomes a global.
+
+```rust
+pub async fn load_persisted<P: Persister>(persister: &P)
+    -> Result<PersistSnapshot, PersistError>;
+
+pub fn hydrate_with_snapshot(
+    client: &mut QueryClient,
+    snapshot: &PersistSnapshot,
+    filter: &PersistFilter,
+    max_age: Duration,
+    cx: &mut gpui::App,
+) -> Result<(), PersistError>;
+```
+
+```rust
+// App setup (cx: &mut gpui::App):
+cx.spawn(async move |cx| {
+    let bg = cx.background_executor().clone();
+    let p2 = persister.clone();
+    let snapshot = bg.spawn(async move { load_persisted(&*p2).await }).await;
+    let snapshot = match snapshot { Ok(s) => s, Err(_) => return };
+    let _ = cx.update_global::<QueryClient, _>(|client, cx| {
+        hydrate_with_snapshot(client, &snapshot, &PersistFilter::All, Duration::from_secs(86_400), cx)
+    });
+}).detach();
+```
+
+Apply before arming `persist_with`, otherwise the priming writes count as cache mutations and can trigger a save-back of the data you just restored. `load_persisted` is version-gated, and `hydrate_with_snapshot` checks the version again so a hand-built snapshot cannot bypass the gate.
+
 > Name collision: there is also a legacy `QueryClient::hydrate(&mut self, _state, _cx)` **method** (metadata-only, no-op stub; see Legacy tier below). The value-carrying primitive is the **free function** `hydrate(...)`.
 
 ```rust
@@ -181,19 +211,22 @@ impl QueryClient {
 ```rust
 pub enum PersistFormat { Json, Bincode }   // Json default; Bincode smaller/faster, not human-readable
 
-pub struct FilePersister { /* path, format, write_lock: Mutex<()> */ }
+pub struct FilePersister { /* path, format, write_lock: Mutex<()>, max_load_bytes: u64 */ }
 
 impl FilePersister {
     pub fn new(path: impl Into<PathBuf>, format: PersistFormat) -> Self;
     pub fn json(path: impl Into<PathBuf>) -> Self;                       // = new(_, Json)
     pub fn bincode(path: impl Into<PathBuf>) -> Self;                    // = new(_, Bincode)
-    pub fn in_cache_dir(app_name: impl AsRef<str>) -> Result<Self, PersistError>; // dirs::cache_dir/app/gpui-query-cache.json (Json)
+    pub fn in_cache_dir(app_name: impl AsRef<str>) -> Result<Self, PersistError>; // dirs::cache_dir/app/gpui-query-cache.json (Json); validates app_name
+    pub fn with_max_load_bytes(mut self, max: u64) -> Self; // load cap, 64 MiB by default
     pub fn path(&self) -> &Path;
 }
 impl Persister for FilePersister { async fn load(&self) -> Result<PersistSnapshot, PersistError>; async fn save(&self, &PersistSnapshot) -> Result<(), PersistError>; }
 ```
 
 **Atomic durable write** (`save`): ensure parent dir → serialize → write to a sibling `tempfile::NamedTempFile` → `sync_all` (fsync) → on macOS issue `F_FULLFSYNC` (flushes the drive's own cache; best-effort, logged on failure) → `tempfile`'s `.persist()` renames over the target (`rename(2)` POSIX / `MoveFileEx` Windows) → on POSIX, fsync the **parent directory** so the rename is durable across power loss. Writes serialize through an internal `Mutex`, so concurrent `save` calls from the background executor never interleave temp-file lifecycles.
+
+Loads are capped at 64 MiB by default (`with_max_load_bytes`); a file over the cap fails the load with a typed error instead of being read unbounded. Newly created parent directories get mode `0o700` on Unix (pre-existing directories keep their mode), and the cache file itself stays owner-only. `in_cache_dir(app_name)` validates `app_name` as a single path component (not empty, no separators, no `..`, not absolute) and returns `PersistError::BadPath` otherwise; on Windows the cache dir resolves under `%LOCALAPPDATA%`.
 
 **Tolerant load** (`load`):
 
@@ -218,7 +251,7 @@ impl Persister for FilePersister { async fn load(&self) -> Result<PersistSnapsho
 use std::time::Duration;
 use gpui::{App, AppContext as _, Global};
 use gpui_query::client::{
-    hydrate, PersistFilter, PersistOptions, QueryClient,
+    hydrate_with_snapshot, load_persisted, PersistFilter, PersistOptions, QueryClient,
 };
 use gpui_query::core::{CachePolicy, Fetched, QueryError, QueryKey, RequestPolicy};
 use gpui_query::hook::{use_query_with_policy, QueryOptions};
@@ -249,9 +282,13 @@ fn bootstrap(cx: &mut App) {
         ..PersistOptions::default()
     };
 
-    // 2. Cold start: hydrate before any view reads the client (&mut QueryClient
-    //    + &mut App, main thread, blocking executor like pollster::block_on).
-    let _ = pollster::block_on(hydrate(&mut client, &persister, &PersistFilter::All, max_age, cx));
+    // 2. Cold start: load with no client borrow held, then apply synchronously
+    //    before any view reads the client. Inside a running app, offload the
+    //    load onto the background executor and apply in a short update_global
+    //    lease instead (see the hydrate section above).
+    if let Ok(snapshot) = pollster::block_on(load_persisted(&persister)) {
+        let _ = hydrate_with_snapshot(&mut client, &snapshot, &PersistFilter::All, max_age, cx);
+    }
 
     cx.set_global(ClientGlobal(client));
 
@@ -298,7 +335,7 @@ response headers ──► cache_policy_from_headers() ──► CachePolicy ─
 Two independent pieces:
 
 1. **`cache_policy_from_headers`**: pure header → `CachePolicy` ("server wins"). Hand the result to `Fetched::with_policy(data, policy)` so the resource adopts the server's TTL.
-2. **`HttpCache<B>`**: a URL-keyed in-memory layer over any `HttpBackend`. Fresh entries short-circuit the network; stale entries revalidate with `If-None-Match` / `If-Modified-Since`; a `304` re-serves the cached body without transferring a new one. This is the cheap-revalidation cache that lives *inside* your fetcher, orthogonal to gpui-query's own resource cache.
+2. **`HttpCache<B>`**: a URL-keyed in-memory layer over any `HttpBackend`, behind a single lock, with entry and per-body caps (1,000 variants and 8 MiB by default). Fresh entries short-circuit the network; stale entries revalidate with `If-None-Match` / `If-Modified-Since`; a `304` re-serves the cached body without transferring a new one. Responses with `Vary` are stored per selecting-header variant when fetched via `fetch_with_headers`. This is the cheap-revalidation cache that lives *inside* your fetcher, orthogonal to gpui-query's own resource cache.
 
 `CacheMeta` is `Serialize + Deserialize` so a persistence layer can store it alongside the body and rehydrate a cold start with valid `ETag`s for cheap `304` refetches right after launch. It uses `SystemTime` (epoch-relative, serde-supported), **never** `Instant` (no serde, meaningless across restarts).
 
@@ -349,17 +386,26 @@ pub trait HttpBackend: Send + Sync {
     type Error: std::error::Error + Send + Sync + 'static;
     fn fetch(&self, url: &str, conditionals: Conditionals)
         -> impl Future<Output = Result<BackendResponse, Self::Error>> + MaybeSend;
+    fn forwards_request_headers(&self) -> bool { false }
+    fn fetch_with_headers(&self, url: &str, conditionals: Conditionals, request_headers: &http::HeaderMap)
+        -> impl Future<Output = Result<BackendResponse, Self::Error>> + MaybeSend {
+        async move { self.fetch(url, conditionals).await } // default drops headers; real backends must override, forward them, and return true from forwards_request_headers
+    }
 }
 ```
 
 The trait uses `-> impl Future + MaybeSend` (not `async fn`). `MaybeSend` is exactly `Send` on native targets and a no-op on `wasm32`, so a native impl written with `+ Send` compiles unchanged while browser backends with `!Send` JS futures still fit. It also makes the trait **non-object-safe**; dispatch is static via `HttpCache<B: HttpBackend>`, no `dyn`/`Pin<Box<dyn Future>>` overhead.
 
 ```rust
-pub struct HttpCache<B: HttpBackend> { /* backend + two Mutex<HashMap> */ }
+pub struct HttpCache<B: HttpBackend> { /* backend + one Mutex<Inner> + caps */ }
 
 impl<B: HttpBackend> HttpCache<B> {
-    pub fn new(backend: B) -> Self;
+    pub fn new(backend: B) -> Self; // defaults: 1,000 variants, 8 MiB per body
+    pub fn with_max_entries(mut self, max_entries: Option<usize>) -> Self;
+    pub fn with_max_body_bytes(mut self, max_body_bytes: Option<usize>) -> Self;
     pub async fn fetch(&self, url: &str)
+        -> Result<(bytes::Bytes, CachePolicy, Option<CacheMeta>), HttpError>;
+    pub async fn fetch_with_headers(&self, url: &str, request_headers: &http::HeaderMap)
         -> Result<(bytes::Bytes, CachePolicy, Option<CacheMeta>), HttpError>;
 }
 ```
@@ -390,7 +436,9 @@ pub enum HttpError {
 }
 ```
 
-**Concurrency:** state is guarded by two `std::sync::Mutex`es (one for meta, one for bodies). A guard is acquired, the needed value is **cloned out, and the guard dropped before any `.await` point**, so the cache never holds a `std` mutex across `.await`. It is `Send + Sync` and requires **no tokio** (works on GPUI's `background_executor`, tokio, or anything else).
+**Concurrency:** all state sits behind a single `std::sync::Mutex` (metadata and body for one entry are stored and replaced together, so a concurrent store can never split a pair). A guard is acquired, the needed value is **cloned out, and the guard dropped before any `.await` point**, so the cache never holds a `std` mutex across `.await`. It is `Send + Sync` and requires **no tokio** (works on GPUI's `background_executor`, tokio, or anything else).
+
+**Caps and `Vary`:** `new` defaults to 1,000 stored variants and an 8 MiB per-body cap; `with_max_entries(None)` / `with_max_body_bytes(None)` removes a cap. A body over the cap is returned to the caller with `CachePolicy::NoCache` and `None` meta but is not stored (the cap bounds retention, not download size). A cacheable response with `Vary` stores one variant per distinct set of selecting header values supplied via `fetch_with_headers`; only the variant whose snapshot matches the request headers is served, and a `304` refreshes that variant only. `Vary: *` and malformed `Vary` values are served but never stored. `fetch` delegates with an empty header map. When a backend reports `forwards_request_headers` as `false` and the request carries headers, the cache fails closed: it declines to store a `Vary` response and evicts the variant on a `304` that updates `Vary`, returning `CachePolicy::NoCache` instead of poisoning a variant.
 
 `CacheMeta` round-trips through persistence: a non-zero `stale_for` reconstructs `StaleWhileRevalidate`, a non-zero `fresh_for` reconstructs `Ttl`, both-zero collapses to `NoCache` (mirroring `fresh_for_from_policy` / `stale_for_from_policy`).
 
@@ -408,12 +456,15 @@ impl ReqwestBackend {
 }
 impl HttpBackend for ReqwestBackend {
     type Error = reqwest::Error;
+    fn forwards_request_headers(&self) -> bool;
     fn fetch(&self, url: &str, conditionals: Conditionals)
+        -> impl Future<Output = Result<BackendResponse, reqwest::Error>> + MaybeSend;
+    fn fetch_with_headers(&self, url: &str, conditionals: Conditionals, request_headers: &http::HeaderMap)
         -> impl Future<Output = Result<BackendResponse, reqwest::Error>> + MaybeSend;
 }
 ```
 
-The request is built **synchronously** (no `.await`), with `If-None-Match` / `If-Modified-Since` attached when present; the `send` + `bytes()` half is returned as the future. This eager build keeps it `Send` on native targets even where `reqwest::RequestBuilder` is `!Send`. The client is reused across requests (configure TLS provider, timeouts, proxies on the `reqwest::Client` before wrapping).
+The request is built **synchronously** (no `.await`), with `If-None-Match` / `If-Modified-Since` attached when present; the `send` + `bytes()` half is returned as the future. `ReqwestBackend` also overrides `fetch_with_headers` and returns `true` from `forwards_request_headers`. Caller-supplied `If-None-Match` and `If-Modified-Since` headers are stripped before sending because the cache owns revalidation, and only the cache's own conditionals are inserted. This eager build keeps it `Send` on native targets even where `reqwest::RequestBuilder` is `!Send`. The client is reused across requests (configure TLS provider, timeouts, proxies on the `reqwest::Client` before wrapping).
 
 `reqwest` is *one* possible backend. Any client that can do a conditional `GET` and produce status + headers + body can `impl HttpBackend` and feed `HttpCache::new`.
 
@@ -431,7 +482,7 @@ use serde::{Deserialize, Serialize};
 struct Release { tag: String }
 
 // One cache per app, shared across fetchers. Wrap it in an `Arc`: `HttpCache`
-// is NOT `Clone` (it holds `Mutex<HashMap>`s), so clone the `Arc`, not the cache.
+// is NOT `Clone` (it holds a `Mutex`), so clone the `Arc`, not the cache.
 fn http_cache() -> std::sync::Arc<HttpCache<ReqwestBackend>> {
     std::sync::Arc::new(HttpCache::new(ReqwestBackend::from_client(reqwest::Client::new())))
 }
@@ -517,7 +568,7 @@ Prefer the **value-carrying** `Persister` + `persist_with` + free-fn `hydrate` f
 - **Strict deserializers are load-bearing.** `hydrate` offers every on-disk entry to every registered deserializer (O(n × m), no type discriminator). A permissive decoder that accepts a foreign shape will mis-prime the wrong bucket. Return `None` for anything that isn't unambiguously your `T`.
 - **TypeId-only registry overwrites.** `register_serializer::<T, E_a>` then `register_serializer::<T, E_b>` for the same `T` silently overwrites; both are keyed on `TypeId::of::<T>()`. Last write wins, and it applies to both `(T, E)` buckets. This is correct (the value *is* that `T`) but surprises people expecting per-`(T, E)` keying.
 - **Non-object-safe traits.** `Persister` and `HttpBackend` both return `impl Future` and are consumed generically (`persist_with<P: Persister>`, `HttpCache<B: HttpBackend>`). You cannot `Box<dyn Persister>` or `Box<dyn HttpBackend>`; use an `enum` of backends or generic plumbing instead.
-- **Mutex guards never cross `.await`.** Both `HttpCache` and `FilePersister` acquire a `std::sync::Mutex`, clone the value out, and drop the guard before yielding. If you write your own `Persister`/`HttpBackend`, do the same: holding a `std` mutex guard across `.await` usually makes the future `!Send`, so it stops compiling on executors that require `Send`.
+- **Mutex guards never cross `.await`.** `HttpCache` guards all of its state with a single `std::sync::Mutex` (metadata and body in one entry, stored together), and `FilePersister` serializes writes through its own `Mutex`; both clone the value out and drop the guard before yielding. If you write your own `Persister`/`HttpBackend`, do the same: holding a `std` mutex guard across `.await` usually makes the future `!Send`, so it stops compiling on executors that require `Send`.
 - **Only `200`s are cached.** A `304` re-serves a *prior* `200` body and refreshes the stored entry unless its own `Cache-Control` blocks caching; a `304` with no cached body is `Err(NotModifiedWithoutCachedBody)`. `no-store`/`no-cache` and non-`200`/`304` statuses store nothing.
 - **`no-store` short-circuits parsing.** `no-store, max-age=abc` returns `Ok(NoCache)`; the malformed `max-age` is never reached. Only a malformed TTL *without* any `no-store`/`no-cache` in the header yields `InvalidMaxAge`.
 - **macOS Metal Toolchain.** Building `client`/`hook`/`persist` (so, the persist feature and `gpui-query-persist`) fails on macOS without it: run `xcodebuild -downloadComponent MetalToolchain` once. `gpui-query-http` (core-only) is unaffected.

@@ -470,3 +470,41 @@ fn test_gc_drops_dead_mutation_with_stale_loading_mirror(cx: &mut TestAppContext
         });
     });
 }
+
+#[gpui::test]
+fn test_evict_oldest_drains_loading_overshoot_back_to_max_entries(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let mut bucket = QueryBucket::<String, QueryError>::new();
+        bucket.inner.max_entries = 2;
+        let mut loading = Vec::new();
+        for key in ["drain_a", "drain_b", "drain_c", "drain_d"] {
+            let entity = create_evict_entry(&mut bucket, key, cx);
+            let mut seq = RequestSequencer::new();
+            entity.update(cx, |r, _| {
+                let _ = begin_request_id(r, &mut seq, 1_000, QueryFetchMode::Normal);
+            });
+            loading.push(entity);
+        }
+        assert_eq!(bucket.inner.entries.len(), 4);
+        stamp_and_refresh(&mut bucket, &loading[0], "drain_a", 1_000, cx);
+        stamp_and_refresh(&mut bucket, &loading[1], "drain_b", 2_000, cx);
+        stamp_and_refresh(&mut bucket, &loading[2], "drain_c", 3_000, cx);
+        let _extra = create_evict_entry(&mut bucket, "drain_e", cx);
+        assert_eq!(bucket.inner.entries.len(), 2);
+        for key in ["drain_a", "drain_b", "drain_c"] {
+            assert!(!bucket.inner.entries.contains_key(&QueryKey::from(key)));
+        }
+        assert!(
+            bucket
+                .inner
+                .entries
+                .contains_key(&QueryKey::from("drain_d"))
+        );
+        assert!(
+            bucket
+                .inner
+                .entries
+                .contains_key(&QueryKey::from("drain_e"))
+        );
+    });
+}

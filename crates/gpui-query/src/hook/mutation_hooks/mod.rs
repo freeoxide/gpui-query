@@ -1,5 +1,3 @@
-//! Mutation hooks and internal retry loops.
-
 mod hooks;
 mod internals;
 

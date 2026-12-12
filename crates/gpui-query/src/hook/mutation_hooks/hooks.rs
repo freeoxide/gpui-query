@@ -9,7 +9,7 @@ use super::super::MutationOptions;
 use super::super::options::MutationCallbacks;
 use super::internals::run_mutation_loop;
 
-/// The observer dedupes on `MutationStatus` (retry ticks stay in Loading, no re-render); the entity registers with [`QueryClient`] so `use_mutation_state` finds it and GC respects `gc_time_ms`.
+/// The observer dedupes on `MutationStatus` (retry ticks stay in Loading, no re-render); the entity registers with [`QueryClient`] so `use_mutation_state` finds it; GC runs off [`QueryClient::with_gc_time`].
 ///
 /// # Example
 ///
@@ -68,6 +68,15 @@ where
         cx.update_global::<QueryClient, _>(|client, cx| {
             client.register_mutation(&entity, cx);
         });
+    } else {
+        #[cfg(debug_assertions)]
+        {
+            eprintln!(
+                "use_mutation: no QueryClient set via cx.set_global(). \
+                 Falling back to standalone entity (no shared registry, no GC, no use_mutation_state). \
+                 Call cx.set_global(QueryClient::new()) in your app setup."
+            );
+        }
     }
 
     (entity, subscription)

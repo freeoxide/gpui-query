@@ -1,7 +1,12 @@
+#[cfg(feature = "hook")]
 use std::sync::{Arc, Mutex};
+#[cfg(feature = "hook")]
 use std::time::Duration;
 
-use gpui::{App, AppContext as _, BackgroundExecutor, Entity, TestAppContext};
+#[cfg(feature = "hook")]
+use gpui::BackgroundExecutor;
+#[cfg(feature = "client")]
+use gpui::{App, AppContext as _, Entity, TestAppContext};
 
 #[cfg(feature = "client")]
 use crate::client::QueryClient;
@@ -19,7 +24,7 @@ pub fn setup_query_client(cx: &mut TestAppContext) {
     });
 }
 
-#[cfg(feature = "client")]
+#[cfg(feature = "hook")]
 pub fn setup_test(cx: &mut TestAppContext) {
     setup_query_client(cx);
 }
@@ -101,6 +106,7 @@ pub fn no_retry_mutation_options() -> MutationOptions {
     }
 }
 
+#[cfg(feature = "client")]
 #[derive(Default)]
 pub(crate) struct DummyView;
 
@@ -117,16 +123,19 @@ where
     view.update(cx, |_view, cx| observer.observe(cx))
 }
 
+#[cfg(feature = "hook")]
 pub struct HookHarness<T> {
     pub entity: Entity<T>,
 }
 
+#[cfg(feature = "hook")]
 impl<T> HookHarness<T> {
     pub fn new(entity: Entity<T>) -> Self {
         Self { entity }
     }
 }
 
+#[cfg(feature = "hook")]
 pub fn run_until_parked_and_read<T, R>(
     cx: &mut TestAppContext,
     entity: &Entity<T>,
@@ -139,10 +148,12 @@ where
     cx.update(|cx| entity.read_with(cx, f))
 }
 
+#[cfg(feature = "hook")]
 pub struct Gate {
     inner: Arc<Mutex<bool>>,
 }
 
+#[cfg(feature = "hook")]
 impl Clone for Gate {
     fn clone(&self) -> Self {
         Self {
@@ -151,12 +162,14 @@ impl Clone for Gate {
     }
 }
 
+#[cfg(feature = "hook")]
 impl Default for Gate {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(feature = "hook")]
 impl Gate {
     pub fn new() -> Self {
         Self {
@@ -179,12 +192,14 @@ impl Gate {
     }
 }
 
+#[cfg(feature = "client")]
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct User {
     pub id: u32,
     pub name: String,
 }
 
+#[cfg(feature = "client")]
 impl User {
     pub fn new(id: u32, name: &str) -> Self {
         Self {
@@ -194,6 +209,7 @@ impl User {
     }
 }
 
+#[cfg(feature = "hook")]
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Post;
 
