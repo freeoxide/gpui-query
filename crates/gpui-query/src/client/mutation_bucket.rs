@@ -23,7 +23,8 @@ struct MutationEntry<V, T, E> {
 pub struct MutationBucket<V, T, E> {
     resources: AHashMap<u64, MutationEntry<V, T, E>>,
     next_id: u64,
-    /// Entries allowed before the oldest one is evicted.
+    /// Soft cap: oldest non-loading entry evicted at the cap, but an
+    /// all-loading bucket may exceed it until entries settle.
     max_entries: usize,
 }
 
@@ -43,7 +44,7 @@ impl<
 
     /// Dead entries are age-zero candidates; the mirror can be stale, so the
     /// winner is confirmed with one entity read.
-    pub(crate) fn evict_oldest(&mut self, cx: &App) {
+    pub(crate) fn evict_oldest(&mut self, cx: &App) -> bool {
         loop {
             let target = self
                 .resources
@@ -60,7 +61,7 @@ impl<
                 .min_by_key(|&(_, age)| age);
 
             let Some((id, _)) = target else {
-                return;
+                return false; // only reachable when every entry is loading
             };
 
             let still_loading = self
@@ -77,7 +78,7 @@ impl<
                 }
                 _ => {
                     self.resources.remove(&id);
-                    return;
+                    return true;
                 }
             }
         }
@@ -91,9 +92,21 @@ impl<
         now_ms: u64,
         cx: &App,
     ) -> u64 {
-        if self.resources.len() >= self.max_entries {
-            self.evict_oldest(cx);
+        let loading = entity.read(cx).is_loading();
+        let existing = self
+            .resources
+            .iter()
+            .find(|(_, entry)| entry.entity == *entity)
+            .map(|(&id, _)| id);
+        if let Some(id) = existing {
+            if let Some(entry) = self.resources.get_mut(&id) {
+                entry.updated_at = now_ms;
+                entry.loading = loading;
+            }
+            return id;
         }
+
+        while self.resources.len() >= self.max_entries && self.evict_oldest(cx) {}
 
         let id = self.next_id;
         self.next_id = self.next_id.saturating_add(1);
@@ -103,7 +116,7 @@ impl<
                 entity: entity.downgrade(),
                 updated_at: now_ms,
                 last_updated_ms: None,
-                loading: false,
+                loading,
             },
         );
         id
@@ -220,6 +233,64 @@ mod tests {
                 "GC must age a cancelled mutation from its completion time, \
                  not the insertion baseline"
             );
+        });
+    }
+
+    #[gpui::test]
+    fn insert_drains_all_loading_overshoot_back_to_max_entries_after_completion(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            let mut bucket = MutationBucket::<String, String, QueryError>::new();
+            bucket.max_entries = 2;
+            let mut entities = Vec::new();
+            for i in 0..4u64 {
+                let entity = cx.new(|_| {
+                    MutationResource::<String, String, QueryError>::new(RetryPolicy::no_retries())
+                });
+                entity.update(cx, |m, _| m.begin("vars".to_string()));
+                bucket.insert(&entity, 1_000 + i * 1_000, cx);
+                entities.push(entity);
+            }
+            assert_eq!(bucket.count(), 4);
+            for entity in &entities[..3] {
+                entity.update(cx, |m, _| m.complete_success("done".to_string()));
+            }
+            bucket.gc(5_000, 500_000, cx);
+            assert_eq!(bucket.count(), 4);
+            let extra = cx.new(|_| {
+                MutationResource::<String, String, QueryError>::new(RetryPolicy::no_retries())
+            });
+            bucket.insert(&extra, 5_000, cx);
+            assert_eq!(bucket.count(), 2);
+            let tracked: Vec<_> = bucket
+                .all_entities()
+                .iter()
+                .map(|e| e.entity_id())
+                .collect();
+            for entity in &entities[..3] {
+                assert!(!tracked.contains(&entity.entity_id()));
+            }
+            assert!(tracked.contains(&entities[3].entity_id()));
+            assert!(tracked.contains(&extra.entity_id()));
+        });
+    }
+
+    #[gpui::test]
+    fn insert_deduplicates_same_entity_and_refreshes_loading_mirror(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let mut bucket = MutationBucket::<String, String, QueryError>::new();
+            let entity = cx.new(|_| {
+                MutationResource::<String, String, QueryError>::new(RetryPolicy::no_retries())
+            });
+            let first = bucket.insert(&entity, 1_000, cx);
+            entity.update(cx, |m, _| m.begin("vars".to_string()));
+            let second = bucket.insert(&entity, 2_000, cx);
+            assert_eq!(first, second);
+            assert_eq!(bucket.count(), 1);
+            let entry = bucket.resources.values().next().expect("one entry");
+            assert_eq!(entry.updated_at, 2_000);
+            assert!(entry.loading);
         });
     }
 }

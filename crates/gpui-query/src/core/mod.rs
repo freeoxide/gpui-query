@@ -34,7 +34,7 @@ pub use select::{MappedQueryResource, SelectTransform};
 pub use signal::QuerySignal;
 pub use status::QueryStatus;
 
-#[cfg(feature = "client")]
+#[cfg(feature = "hook")]
 mod current_task {
     //! `gpui::Task<T>` is Debug but not Clone/PartialEq/Eq, and several resource
     //! structs derive those: Clone yields an empty handle, all instances compare

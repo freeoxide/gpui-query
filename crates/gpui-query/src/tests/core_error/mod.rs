@@ -107,11 +107,91 @@ fn sanitized_redacts_email_with_two_char_digit_tld() {
 
 #[test]
 fn sanitized_leaves_digit_first_tld_notation_untouched() {
-    let clean = QueryError::response("pinned pkg@1.2.10, art@v1.2x, eve@x.c0-m").sanitized();
+    let clean = QueryError::response("pinned pkg@1.2.10, art@v1.2x").sanitized();
     assert!(clean.message().contains("pkg@1.2.10"));
     assert!(clean.message().contains("art@v1.2x"));
-    assert!(clean.message().contains("eve@x.c0-m"));
     assert!(!clean.message().contains("[REDACTED_EMAIL]"));
+}
+
+#[test]
+fn sanitized_redacts_email_with_hyphenated_tld() {
+    let clean = QueryError::response("login eve@x.c0-m denied").sanitized();
+    assert!(!clean.message().contains("eve@x.c0-m"));
+    assert!(clean.message().contains("[REDACTED_EMAIL]"));
+}
+
+#[test]
+fn sanitized_redacts_bearer_separated_by_vertical_tab() {
+    let clean = QueryError::response("bearer\u{000b}secret").sanitized();
+    assert!(!clean.message().contains("secret"));
+    assert!(clean.message().contains("[REDACTED_TOKEN]"));
+}
+
+#[test]
+fn sanitized_redacts_bearer_separated_by_non_breaking_space() {
+    let clean = QueryError::response("bearer\u{00a0}secret").sanitized();
+    assert!(!clean.message().contains("secret"));
+    assert!(clean.message().contains("[REDACTED_TOKEN]"));
+}
+
+#[test]
+fn sanitized_redacts_bearer_separated_by_ideographic_space() {
+    let clean = QueryError::response("bearer\u{3000}secret").sanitized();
+    assert!(!clean.message().contains("secret"));
+    assert!(clean.message().contains("[REDACTED_TOKEN]"));
+}
+
+#[test]
+fn sanitized_redacts_token_separated_by_vertical_tab_before_equals() {
+    let clean = QueryError::response("token\u{000b}=secret").sanitized();
+    assert!(!clean.message().contains("secret"));
+    assert!(clean.message().contains("[REDACTED_TOKEN]"));
+}
+
+#[test]
+fn sanitized_token_redaction_stops_at_non_breaking_space() {
+    let clean = QueryError::response("bearer secret\u{00a0}public").sanitized();
+    assert!(!clean.message().contains("secret"));
+    assert!(clean.message().contains("public"));
+    assert!(clean.message().contains("[REDACTED_TOKEN]"));
+}
+
+#[test]
+fn sanitized_redacts_punycode_tld_emails() {
+    for email in ["a@b.xn--p1ai", "a@b.XN--P1AI", "a@b.xn--p1ai."] {
+        let clean = QueryError::response(email).sanitized();
+        assert!(
+            !clean.message().contains(email.trim_end_matches('.')),
+            "{email}"
+        );
+        assert!(clean.message().contains("[REDACTED_EMAIL]"), "{email}");
+    }
+}
+
+#[test]
+fn sanitized_redacts_hyphenated_domain_emails() {
+    for email in ["user@my-host", "user@host.0-rg"] {
+        let clean = QueryError::response(email).sanitized();
+        assert!(!clean.message().contains(email), "{email}");
+        assert!(clean.message().contains("[REDACTED_EMAIL]"), "{email}");
+    }
+}
+
+#[test]
+fn sanitized_leaves_malformed_hyphenated_tld_emails_untouched() {
+    for email in [
+        "a@b.-com",
+        "a@b.com-",
+        "a@b.c--",
+        "a@b.xn--",
+        "pkg@1.2-10",
+        "art@v1.2-x",
+        "user@2x.",
+    ] {
+        let clean = QueryError::response(email).sanitized();
+        assert!(clean.message().contains(email), "{email}");
+        assert!(!clean.message().contains("[REDACTED_EMAIL]"), "{email}");
+    }
 }
 
 #[test]

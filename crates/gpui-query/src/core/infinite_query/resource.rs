@@ -58,7 +58,7 @@ pub struct InfiniteQueryResource<T, E = QueryError> {
     pub(super) transient_sequencer: RequestSequencer,
     #[serde(skip)]
     pub(super) signal: Option<QuerySignal>,
-    #[cfg(feature = "client")]
+    #[cfg(feature = "hook")]
     #[serde(skip)]
     pub(crate) current_task: crate::core::current_task::CurrentTask,
 }
@@ -95,12 +95,12 @@ impl<T: PartialEq, E: PartialEq> PartialEq for InfiniteQueryResource<T, E> {
 impl<T: PartialEq + Eq, E: PartialEq + Eq> Eq for InfiniteQueryResource<T, E> {}
 
 impl<T, E> InfiniteQueryResource<T, E> {
-    #[cfg(feature = "client")]
+    #[cfg(feature = "hook")]
     fn current_task_eq(&self, other: &Self) -> bool {
         self.current_task == other.current_task
     }
 
-    #[cfg(not(feature = "client"))]
+    #[cfg(not(feature = "hook"))]
     fn current_task_eq(&self, _other: &Self) -> bool {
         true
     }
@@ -203,13 +203,13 @@ impl<T, E> InfiniteQueryResource<T, E> {
             retry_policy: RetryPolicy::default(),
             transient_sequencer: RequestSequencer::new(),
             signal: None,
-            #[cfg(feature = "client")]
+            #[cfg(feature = "hook")]
             current_task: crate::core::current_task::CurrentTask::default(),
         }
     }
 }
 
-#[cfg(feature = "client")]
+#[cfg(feature = "hook")]
 impl<T, E> InfiniteQueryResource<T, E> {
     pub(crate) fn set_current_task(&mut self, task: gpui::Task<()>) {
         self.current_task.set(task);

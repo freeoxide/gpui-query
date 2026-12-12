@@ -235,7 +235,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
                 return (entity, request_id);
             }
         } else if self.entries.len() >= self.max_entries {
-            self.evict_oldest(cx);
+            while self.entries.len() >= self.max_entries && self.evict_oldest(cx) {}
         }
 
         let mut sequencer = crate::core::RequestSequencer::new();
@@ -256,7 +256,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
 
     /// Dead entries are age-zero candidates; the mirror can be stale, so the
     /// winner is confirmed with one entity read.
-    pub(crate) fn evict_oldest(&mut self, cx: &App) {
+    pub(crate) fn evict_oldest(&mut self, cx: &App) -> bool {
         loop {
             let target = self
                 .entries
@@ -273,7 +273,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
                 .min_by_key(|&(_, age)| age);
 
             let Some((key, _)) = target else {
-                return; // only reachable when every entry is loading
+                return false; // only reachable when every entry is loading
             };
 
             let key = key.clone();
@@ -291,7 +291,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
                 }
                 _ => {
                     self.entries.remove(&key);
-                    return;
+                    return true;
                 }
             }
         }
@@ -452,8 +452,6 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         }
     }
 
-    /// Key/status pairs without the per-entry allocations of full
-    /// diagnostics; used by `dehydrate`.
     #[cfg(feature = "persist")]
     pub(crate) fn collect_key_status_into(&self, cx: &App, out: &mut Vec<(String, QueryStatus)>) {
         for (key, entry) in self.entries.iter() {

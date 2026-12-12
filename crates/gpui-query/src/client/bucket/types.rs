@@ -6,8 +6,8 @@ use crate::core::RequestSequencer;
 /// resource on every GC pass (unsigned ages always satisfy `age >= 0`).
 pub(crate) const MIN_GC_TIME_MS: u64 = 1_000;
 
-/// Entries per bucket before the oldest one is evicted; bounds memory when
-/// components register unbounded unique keys.
+/// Soft cap per bucket: oldest non-loading entry evicted at the cap; a bucket
+/// whose entries are all loading may exceed it until entries settle.
 pub(crate) const DEFAULT_MAX_ENTRIES: usize = 10_000;
 
 /// Successful data outlives transient failures by this multiple of
