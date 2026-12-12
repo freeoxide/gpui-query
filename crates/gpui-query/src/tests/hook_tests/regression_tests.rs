@@ -811,7 +811,49 @@ fn c1_cancel_signal_honouring_fetcher_does_not_retry_after_cancel_queries(cx: &m
 }
 
 #[gpui::test]
-fn c1_cancel_infinite_err_fetcher_does_not_retry_after_cancel_queries(cx: &mut TestAppContext) {
+fn c1_dropped_entity_does_not_retry_after_backoff(cx: &mut TestAppContext) {
+    setup_test(cx);
+    let calls = Arc::new(Mutex::new(0u32));
+    let calls_for_fetch = calls.clone();
+    #[allow(dead_code)]
+    struct H {
+        entity: Entity<QueryResource<&'static str, QueryError>>,
+        _sub: gpui::Subscription,
+    }
+    let harness = cx.new(|cx| {
+        let (entity, _sub) = use_query(
+            QueryOptions::new("c1-drop-retry")
+                .cache_policy(CachePolicy::NoCache)
+                .retry_policy(RetryPolicy::new(3).with_delay(5_000)),
+            move |_signal| {
+                let calls_for_fetch = calls_for_fetch.clone();
+                async move {
+                    *calls_for_fetch.lock().unwrap() += 1;
+                    Err::<&'static str, QueryError>(QueryError::response("always fails"))
+                }
+            },
+            cx,
+        );
+        H { entity, _sub }
+    });
+    cx.run_until_parked();
+    let calls_before_drop = *calls.lock().unwrap();
+    drop(harness);
+    cx.update(|_| {});
+    cx.run_until_parked();
+    for _ in 0..4 {
+        cx.background_executor
+            .advance_clock(std::time::Duration::from_millis(6_000));
+        cx.run_until_parked();
+    }
+    assert_eq!(calls_before_drop, 1);
+    assert_eq!(*calls.lock().unwrap(), 1);
+}
+
+#[gpui::test]
+fn c1_cancel_infinite_err_restores_success_and_keeps_pages_after_cancel_queries(
+    cx: &mut TestAppContext,
+) {
     setup_query_client(cx);
     let gate = Gate::new();
     let gate_for_fetch = gate.clone();
