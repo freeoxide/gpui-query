@@ -174,8 +174,8 @@ impl<B: HttpBackend> HttpCache<B> {
     /// entry, and everything else (including a body over the size cap and
     /// a `Vary: *` or malformed `Vary` response) is
     /// [`CachePolicy::NoCache`] with `None`. A `304` to a request that
-    /// sent no validator is `HttpError::NotModifiedWithoutValidator` and
-    /// evicts the selected variant.
+    /// sent no validator, when a cached variant was selected, is
+    /// `HttpError::NotModifiedWithoutValidator` and evicts that variant.
     pub async fn fetch(
         &self,
         url: &str,
@@ -188,8 +188,8 @@ impl<B: HttpBackend> HttpCache<B> {
     /// its selecting header values equal the ones in `request_headers`
     /// exactly, where an absent header differs from a present empty one.
     /// See [`fetch`](Self::fetch) for the return value contract. A `304`
-    /// to a request that sent no validator is an error and evicts the
-    /// selected variant.
+    /// to a request that sent no validator, when a cached variant was
+    /// selected, is an error and evicts that variant.
     pub async fn fetch_with_headers(
         &self,
         url: &str,
@@ -558,6 +558,7 @@ fn backdated_stored_at(response_time: SystemTime, age: Duration) -> SystemTime {
     response_time
         .checked_sub(age)
         .unwrap_or(SystemTime::UNIX_EPOCH)
+        .max(SystemTime::UNIX_EPOCH)
 }
 
 enum RefreshOutcome {
@@ -3136,5 +3137,143 @@ mod tests {
         let meta = meta.unwrap();
         assert!(meta.stored_at >= start - Duration::from_secs(10));
         assert!(meta.stored_at <= start + Duration::from_secs(10));
+    }
+
+    #[tokio::test]
+    async fn representable_pre_epoch_age_clamps_stored_at_to_epoch() {
+        let backend = MockBackend::new(vec![Ok(resp_200_dated(
+            "payload",
+            "max-age=600",
+            "\"v1\"",
+            None,
+            Some("4000000000"),
+        ))]);
+        let cache = HttpCache::new(backend);
+        let (_, _, meta) = cache
+            .fetch("https://example.test/pre-epoch-age")
+            .await
+            .unwrap();
+        let meta = meta.unwrap();
+        assert_eq!(meta.stored_at, SystemTime::UNIX_EPOCH);
+        assert!(!is_fresh(&meta));
+        assert!(serde_json::to_string(&meta).is_ok());
+    }
+
+    #[tokio::test]
+    async fn malformed_date_is_ignored_and_age_applies() {
+        let bad_dates = [
+            "not-a-date".parse::<HeaderValue>().unwrap(),
+            HeaderValue::from_bytes(&[0xff]).unwrap(),
+        ];
+        for bad_date in bad_dates {
+            let start = SystemTime::now();
+            let mut resp = resp_200_with_etag("payload", "max-age=3600", "\"v1\"");
+            resp.headers.insert(http::header::DATE, bad_date);
+            resp.headers
+                .insert(http::header::AGE, "3500".parse().unwrap());
+            let backend = MockBackend::new(vec![Ok(resp)]);
+            let cache = HttpCache::new(backend);
+            let (_, _, meta) = cache
+                .fetch("https://example.test/malformed-date")
+                .await
+                .unwrap();
+            let meta = meta.unwrap();
+            let expiry = meta.stored_at + meta.fresh_for;
+            assert!(
+                expiry >= start + Duration::from_secs(10)
+                    && expiry <= start + Duration::from_secs(300),
+                "expiry {expiry:?} should be about 100s after {start:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_replacement_with_same_selecting_fields_survives_no_store_cleanup() {
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel();
+        let backend = InterleavedBackend {
+            steps: Mutex::new(
+                vec![
+                    Step::Gated(release_rx),
+                    Step::Ready(resp_200_with_etag("writer", "max-age=600", "\"v2\"")),
+                ]
+                .into(),
+            ),
+            started: started_tx,
+        };
+        let cache = std::sync::Arc::new(HttpCache::new(backend));
+        let url = "https://example.test/concurrent-same-fields";
+        seed_entry(
+            &cache,
+            url,
+            b"stale",
+            Duration::from_secs(60),
+            SystemTime::now() - Duration::from_secs(3600),
+        );
+        let racing = {
+            let cache = std::sync::Arc::clone(&cache);
+            tokio::spawn(async move { cache.fetch(url).await })
+        };
+        assert_eq!(started_rx.recv().await.as_deref(), Some(url));
+        let (body, _, _) = cache.fetch(url).await.unwrap();
+        assert_eq!(body, Bytes::from_static(b"writer"));
+        release_tx.send(resp_200("racing", "no-store")).unwrap();
+        let (body, policy, meta) = racing.await.unwrap().unwrap();
+        assert_eq!(body, Bytes::from_static(b"racing"));
+        assert_eq!(policy, CachePolicy::NoCache);
+        assert!(meta.is_none());
+        assert_eq!(variant_count(&cache, url), 1);
+        assert_eq!(
+            stored_body(&cache, url),
+            Some(Bytes::from_static(b"writer"))
+        );
+        assert_eq!(
+            stored_meta(&cache, url).unwrap().etag.as_deref(),
+            Some("\"v2\"")
+        );
+        let (body, _, _) = cache.fetch(url).await.unwrap();
+        assert_eq!(body, Bytes::from_static(b"writer"));
+        assert_eq!(cache.backend.steps.lock().unwrap().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn not_modified_with_lifetime_neutral_cache_control_keeps_stale_for() {
+        for directive in ["private", "public", "must-revalidate"] {
+            let backend = MockBackend::new(vec![Ok(resp_304(Some(directive), Some("\"v1\"")))]);
+            let cache = HttpCache::new(backend);
+            let url = "https://example.test/lifetime-neutral-swr-304";
+            let stored_at = SystemTime::now() - Duration::from_secs(3600);
+            let mut variant = make_variant(
+                b"cached",
+                "\"v0\"",
+                Duration::from_secs(60),
+                stored_at,
+                Vec::new(),
+                Vec::new(),
+            );
+            variant.meta.stale_for = Duration::from_secs(120);
+            seed_variant(&cache, url, variant);
+            let (body, policy, meta) = cache.fetch(url).await.unwrap();
+            assert_eq!(body, Bytes::from_static(b"cached"), "{directive}");
+            assert_eq!(
+                policy,
+                CachePolicy::StaleWhileRevalidate {
+                    ttl_ms: 60_000,
+                    stale_ms: 120_000
+                },
+                "{directive}"
+            );
+            let meta = meta.unwrap();
+            assert_eq!(meta.fresh_for, Duration::from_secs(60), "{directive}");
+            assert_eq!(meta.stale_for, Duration::from_secs(120), "{directive}");
+            assert_eq!(meta.etag.as_deref(), Some("\"v1\""), "{directive}");
+            assert!(
+                meta.stored_at > stored_at + Duration::from_secs(3500),
+                "{directive}"
+            );
+            let (body, _, _) = cache.fetch(url).await.unwrap();
+            assert_eq!(body, Bytes::from_static(b"cached"), "{directive}");
+            assert_eq!(cache.backend.calls(), 1, "{directive}");
+        }
     }
 }
