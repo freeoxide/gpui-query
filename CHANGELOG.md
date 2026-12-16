@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hydration primes entries as `Success` with their stored `cached_at`, `cache_policy`, and `meta`. It skips a resource that is loading or already holds data, schedules no save, and stops at the first deserializer that decodes an entry.
 - `CachePolicy::StaleWhileRevalidate` with `ttl_ms: 0` is stale at every age and serves while revalidating, a zero `stale_ms` never serves stale, and a policy with both windows zero is always expired.
 - `MutationBucket` keys entries by `EntityId`, so re-registering a mutation costs O(1) and a reset mutation ranks by its real state.
+- The `gpui` dependency moves from 0.2.2 to the officially released 0.3.0 on crates.io, with `gpui_platform` 0.3.0 supplying the app entry point. App code moves from `Application::new()` to `gpui_platform::application()`, and `AsyncApp` globals return plain values instead of `Result`.
 
 ### Fixed
 

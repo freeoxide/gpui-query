@@ -1,6 +1,6 @@
 # gpui-query
 
-Async state management for [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), modeled after [TanStack Query](https://tanstack.com/query).
+Async state management for [GPUI](https://github.com/zed-industries/gpui), modeled after [TanStack Query](https://tanstack.com/query).
 
 GPUI draws everything synchronously on the main thread. That makes async data awkward: you end up hand-rolling loading states, error handling, caching, deduplication, retries, and cancellation. gpui-query handles those pieces.
 
@@ -34,10 +34,11 @@ The `core` layer also builds for `wasm32-unknown-unknown`: the crate swaps ahash
 Set up a `QueryClient` as a GPUI global when your app starts:
 
 ```rust,no_run
-use gpui::{Application, BorrowAppContext};
+use gpui::BorrowAppContext;
+use gpui_platform::application;
 use gpui_query::QueryClient;
 
-Application::new().run(|cx| {
+application().run(|cx| {
     cx.set_global(QueryClient::new());
 });
 ```
@@ -131,7 +132,7 @@ The crate is split into four layers, each behind a feature flag:
 - Website: <https://gpui-query.freeoxide.com>
 - Docs: <https://gpui-query.freeoxide.com/docs/>
 - Source: <https://github.com/freeoxide/gpui-query>
-- GPUI: <https://github.com/zed-industries/zed/tree/main/crates/gpui>
+- GPUI: <https://github.com/zed-industries/gpui>
 - TanStack Query: <https://tanstack.com/query>
 
 ## Author

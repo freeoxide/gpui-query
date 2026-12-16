@@ -2,7 +2,7 @@
 
 <p align="center"><img src="web/public/logo.png" width="120" alt="gpui-query logo" /></p>
 
-Async state management for [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), inspired by [TanStack Query](https://tanstack.com/query).
+Async state management for [GPUI](https://github.com/zed-industries/gpui), inspired by [TanStack Query](https://tanstack.com/query).
 
 Fetch, cache, and synchronize async data in GPUI applications without hand-rolling the lifecycle. GPUI is the framework behind the [Zed editor](https://zed.dev).
 
@@ -44,10 +44,11 @@ The `core` layer also builds for `wasm32-unknown-unknown`; the wasm-specific set
 Set up the `QueryClient` as a GPUI global when your app starts:
 
 ```rust,no_run
-use gpui::{Application, BorrowAppContext};
+use gpui::BorrowAppContext;
+use gpui_platform::application;
 use gpui_query::QueryClient;
 
-Application::new().run(|cx| {
+application().run(|cx| {
     cx.set_global(QueryClient::new());
 });
 ```
@@ -397,7 +398,7 @@ Once installed, the skills activate automatically whenever you work on a GPUI ap
 - Documentation: <https://gpui-query.freeoxide.com/docs/>
 - Website: <https://gpui-query.freeoxide.com>
 - Source: <https://github.com/freeoxide/gpui-query>
-- GPUI framework: <https://github.com/zed-industries/zed/tree/main/crates/gpui>
+- GPUI framework: <https://github.com/zed-industries/gpui>
 - TanStack Query: <https://tanstack.com/query>
 
 ## license

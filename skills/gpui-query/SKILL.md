@@ -17,7 +17,7 @@ Three strictly-additive tiers, glob re-exported at the crate root (`pub use core
 | client (DEFAULT) | `gpui-query = "0.3.1"` | + `QueryClient` GPUI `Global`: type-partitioned buckets, GC, bulk invalidate/cancel/reset/remove, observers, `PreparedFetch`. |
 | hooks | `gpui-query = { version = "0.3.1", features = ["hook"] }` | + `use_query` / `use_mutation` / `use_infinite_query` / `use_query_select`. |
 
-The `client` tier pulls `gpui = "0.2.2"`. macOS builds of any tier with GPUI need the Metal Toolchain installed once: `xcodebuild -downloadComponent MetalToolchain` (core-only builds need nothing).
+The `client` tier pulls `gpui = "0.3.0"`. macOS builds of any tier with GPUI need the Metal Toolchain installed once: `xcodebuild -downloadComponent MetalToolchain` (core-only builds need nothing).
 
 ## Mental model
 
