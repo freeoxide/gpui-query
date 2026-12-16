@@ -22,6 +22,7 @@ Do NOT reach for them for ephemeral in-memory state, or if you only need client-
 ```toml
 [dependencies]
 gpui      = "0.3.0"
+gpui_platform = "0.3.0"
 gpui-query = { version = "0.3.1", features = ["persist"] }   # enables persist layer
 
 # HTTP cache (optional reqwest backend):
@@ -175,9 +176,12 @@ cx.spawn(async move |cx| {
     let p2 = persister.clone();
     let snapshot = bg.spawn(async move { load_persisted(&*p2).await }).await;
     let snapshot = match snapshot { Ok(s) => s, Err(_) => return };
-    let _ = cx.update_global::<QueryClient, _>(|client, cx| {
+    let result = cx.update_global::<QueryClient, _>(|client, cx| {
         hydrate_with_snapshot(client, &snapshot, &PersistFilter::All, Duration::from_secs(86_400), cx)
     });
+    if let Err(e) = result {
+        eprintln!("hydrate failed: {e}");
+    }
 }).detach();
 ```
 
@@ -287,7 +291,9 @@ fn bootstrap(cx: &mut App) {
     //    load onto the background executor and apply in a short update_global
     //    lease instead (see the hydrate section above).
     if let Ok(snapshot) = pollster::block_on(load_persisted(&persister)) {
-        let _ = hydrate_with_snapshot(&mut client, &snapshot, &PersistFilter::All, max_age, cx);
+        if let Err(e) = hydrate_with_snapshot(&mut client, &snapshot, &PersistFilter::All, max_age, cx) {
+            eprintln!("hydrate failed: {e}");
+        }
     }
 
     cx.set_global(ClientGlobal(client));

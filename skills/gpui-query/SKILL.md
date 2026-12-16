@@ -5,7 +5,7 @@ description: "Use when building a GPUI app that depends on gpui-query (v0.3.1): 
 
 # gpui-query (essential)
 
-Async state management for [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), inspired by TanStack Query v5. You write a fetcher; the library caches, retries, deduplicates, invalidates, garbage-collects, and cooperatively cancels. Crate: `gpui-query` v0.3.1. This skill covers the in-memory core/client/hook tiers (persistence and HTTP-cache satellites are separate).
+Async state management for [GPUI](https://github.com/zed-industries/gpui), inspired by TanStack Query v5. You write a fetcher; the library caches, retries, deduplicates, invalidates, garbage-collects, and cooperatively cancels. Crate: `gpui-query` v0.3.1. This skill covers the in-memory core/client/hook tiers (persistence and HTTP-cache satellites are separate).
 
 ## Install
 
@@ -17,7 +17,7 @@ Three strictly-additive tiers, glob re-exported at the crate root (`pub use core
 | client (DEFAULT) | `gpui-query = "0.3.1"` | + `QueryClient` GPUI `Global`: type-partitioned buckets, GC, bulk invalidate/cancel/reset/remove, observers, `PreparedFetch`. |
 | hooks | `gpui-query = { version = "0.3.1", features = ["hook"] }` | + `use_query` / `use_mutation` / `use_infinite_query` / `use_query_select`. |
 
-The `client` tier pulls `gpui = "0.3.0"`. macOS builds of any tier with GPUI need the Metal Toolchain installed once: `xcodebuild -downloadComponent MetalToolchain` (core-only builds need nothing).
+The `client` tier pulls `gpui = "0.3.0"`. App startup goes through `gpui_platform::application()` (gpui 0.3 removed `Application::new()`), and async context calls return plain values instead of `Result`. macOS builds of any tier with GPUI need the Metal Toolchain installed once: `xcodebuild -downloadComponent MetalToolchain` (core-only builds need nothing).
 
 ## Mental model
 

@@ -9,7 +9,7 @@ tags:
   - release
 ---
 
-GPUI 0.3.0 landed on crates.io on December 9. It is the first release published from the new `zed-industries/gpui` repository, and it changes a few APIs that app code touches every day. `gpui-query` moves to it in the next release. The `gpui-query` API itself does not change. Most of what you need to adjust sits in your app's startup code.
+GPUI 0.3.0 landed on crates.io on December 9. GPUI now lives in the `zed-industries/gpui` repository, and 0.3.0 changes a few APIs that app code touches every day. `gpui-query` moves to it in the next release. The `gpui-query` API itself does not change. Your query code stays put. The adjustments sit in app startup and in async tasks that touch globals.
 
 ## Start the app through gpui_platform
 
@@ -59,4 +59,4 @@ One knock-on effect shows up in async tasks. `Entity::update` used to return `Re
 
 `QueryClient`, the hooks, cache policies, retry, and persistence all keep their signatures. The `core` layer has no gpui dependency and builds as before, including for wasm. One thing to watch: the published `gpui-query` 0.3.1 still asks for gpui 0.2.2. Move your app to gpui 0.3 once the release carrying this change is out. It will be a minor bump, since the gpui requirement moves under it.
 
-The deprecated `gpui-query-legacy` crate stays frozen on gpui 0.2.2 for apps that cannot move yet. Everything else tracks gpui 0.3 from here on.
+The deprecated `gpui-query-legacy` crate stays frozen on gpui 0.2.2 for apps that cannot move yet.

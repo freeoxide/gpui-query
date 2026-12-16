@@ -126,7 +126,7 @@ fn example(cx: &mut gpui::App) {
                 return;
             }
         };
-        let _ = cx.update_global::<QueryClient, _>(|client, cx| {
+        let result = cx.update_global::<QueryClient, _>(|client, cx| {
             hydrate_with_snapshot(
                 client,
                 &snapshot,
@@ -135,6 +135,9 @@ fn example(cx: &mut gpui::App) {
                 cx,
             )
         });
+        if let Err(e) = result {
+            eprintln!("hydrate failed: {e}");
+        }
     })
     .detach();
 }
