@@ -48,7 +48,7 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
 
                 let mut data_for_callback: Option<T> = None;
                 let mut wrote = false;
-                let _ = entity.update(cx, |resource, cx| {
+                entity.update(cx, |resource, cx| {
                     if captured_generation != resource.generation() || !resource.is_loading() {
                         return;
                     }
@@ -99,7 +99,7 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
                             return;
                         };
                         let mut current = false;
-                        let _ = entity.update(cx, |resource, _cx| {
+                        entity.update(cx, |resource, _cx| {
                             if captured_generation != resource.generation()
                                 || !resource.is_loading()
                             {
@@ -126,7 +126,7 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
                         return;
                     };
                     let mut current = false;
-                    let _ = entity.update(cx, |resource, _cx| {
+                    entity.update(cx, |resource, _cx| {
                         if captured_generation != resource.generation() || !resource.is_loading() {
                             return;
                         }
@@ -143,7 +143,7 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
                 } else {
                     let mut wrote = false;
                     if let Some(entity) = weak.upgrade() {
-                        let _ = entity.update(cx, |resource, cx| {
+                        entity.update(cx, |resource, cx| {
                             if captured_generation != resource.generation()
                                 || !resource.is_loading()
                             {

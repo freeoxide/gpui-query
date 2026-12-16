@@ -357,7 +357,7 @@ impl QueryClient {
                     armed.store(false, Ordering::Release);
                     let mut ownership: Option<FlushOwnership> = None;
                     loop {
-                        if !matches!(cx.has_global::<QueryClient>(), Ok(true)) {
+                        if !cx.has_global::<QueryClient>() {
                             drop(ownership.take());
                             return;
                         }
@@ -395,7 +395,7 @@ impl QueryClient {
                                 cx,
                             ))
                         });
-                        let Some(delta) = delta.ok().flatten() else {
+                        let Some(delta) = delta else {
                             drop(ownership.take());
                             return;
                         };
@@ -501,7 +501,7 @@ impl QueryClient {
                                 if queued {
                                     continue;
                                 }
-                                if !matches!(cx.has_global::<QueryClient>(), Ok(true)) {
+                                if !cx.has_global::<QueryClient>() {
                                     drop(ownership.take());
                                     return;
                                 }
