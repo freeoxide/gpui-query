@@ -39,11 +39,6 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
-      # xattr 0.2.3 (via gpui -> zed-async-tar) references libc::ENOATTR,
-      # removed in libc 0.2.190; the script keeps a fresh lockfile resolvable.
-      - name: Pin dependencies below the libc ENOATTR removal
-        run: .github/scripts/pin-deps.sh
-
       # No `workspaces` override: cargo runs from the repo root, so the
       # root workspace manifest is the right cache key. Cargo.lock is not
       # committed; rust-cache keys off the manifests that exist.
