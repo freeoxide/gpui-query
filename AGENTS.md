@@ -1,6 +1,6 @@
 # gpui-query
 
-Async state management for [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), inspired by [TanStack Query](https://tanstack.com/query). Fetch, cache, retry, and synchronize async data without manual lifecycle code. These are library crates; the website lives in `web/`.
+Async state management for [GPUI](https://github.com/zed-industries/gpui), inspired by [TanStack Query](https://tanstack.com/query). Fetch, cache, retry, and synchronize async data without manual lifecycle code. These are library crates; the website lives in `web/`.
 
 ## Layout
 
@@ -101,7 +101,7 @@ Binding on every change; violations are review-blocking.
 ## Conventions
 
 - Tests are inline under `crates/gpui-query/src/tests/`, feature-gated per module. Naming: `core_*` = layer, `integration_*` = cross-layer, `property_tests` = proptest.
-- Shared deps declared once in `[workspace.dependencies]` (serde, serde_json, gpui = "0.2.2"); consume via `{ workspace = true }`.
+- Shared deps declared once in `[workspace.dependencies]` (serde, serde_json, gpui = "0.3.0", gpui_platform = "0.3.0"); consume via `{ workspace = true }`.
 - Author identity is `authors = ["hmziqrs"]` in every published crate (no email).
 - Commits are conventional lower-case: `chore:`, `fix:`, `feat:`, `ci:`.
 - docs.rs: `all-features = true`, `--cfg docsrs`; `lib.rs` gates `#![cfg_attr(docsrs, feature(doc_cfg))]`.
@@ -112,4 +112,4 @@ Binding on every change; violations are review-blocking.
 - `Cargo.lock` is NOT committed (library convention; `.gitignore` line 4). Do not `git add` it.
 - macOS builds of the `client`/`hook`/`persist` layers fail without the Metal Toolchain. Run `xcodebuild -downloadComponent MetalToolchain` once. Core-only builds need nothing extra.
 - `gpui-query-legacy` is excluded from the workspace: invisible to `cargo build --workspace`, but still published. Treat as frozen; edit it only via its own workflow.
-- GPUI is pinned to `gpui = "0.2.2"` on crates.io. A `zed-industries/zed` git-rev pin is commented out in the root `Cargo.toml` for local debugging; never commit it uncommented (breaks `cargo publish`).
+- GPUI is pinned to `gpui = "0.3.0"` on crates.io, with `gpui_platform = "0.3.0"` supplying the platform entry point (`gpui_platform::application()`); 0.2.2's `Application::new()` and `C::Result` context returns are gone.

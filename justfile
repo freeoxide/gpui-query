@@ -26,9 +26,9 @@ release-check:
     cargo build --all-features --release
     cargo clippy --all-features --all-targets --release -- -D warnings
 
-# Pin transitive deps below the libc ENOATTR removal on a fresh lockfile
+# Pin legacy (gpui 0.2.2) transitive deps below the libc ENOATTR removal on a fresh lockfile
 pin-deps:
-    bash .github/scripts/pin-deps.sh
+    bash .github/scripts/pin-deps.sh crates/gpui-query-legacy
 
 # ---- Wasm ----
 

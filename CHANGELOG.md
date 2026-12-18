@@ -18,12 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- CI now runs a per-feature clippy matrix (`core`, `client`, `hook`, `all-features`) plus `cargo fmt --all -- --check`, and every cargo workflow pins transitive deps through the shared `.github/scripts/pin-deps.sh` script so a fresh lockfile stays resolvable, legacy publish included.
+- CI now runs a per-feature clippy matrix (`core`, `client`, `hook`, `all-features`) plus `cargo fmt --all -- --check`. The legacy publish workflow still pins transitive deps through `.github/scripts/pin-deps.sh`, because the frozen gpui 0.2.2 tree needs `libc` below 0.2.190.
 - Reserved API doc corrections align Rust docs, README, Starlight pages, and skills with actual behavior; vestigial web `VersionSwitcher` and `LANDING_PREVIEWS_ENABLED` preview plumbing plus stale `.claude/` scripts and `crates/crates-og.zip` are removed.
 - `QueryClient::cancel_queries` is terminal: the active request id clears, observers are notified, a query becomes `Cancelled` and keeps its data in memory (persistence and policy-based GC retention still apply to `Success` entries only), and an infinite query returns to `Success` with its pages, or to `Idle` with none. Its docs no longer promise a `QueryError::cancelled` error that was never built.
 - Hydration primes entries as `Success` with their stored `cached_at`, `cache_policy`, and `meta`. It skips a resource that is loading or already holds data, schedules no save, and stops at the first deserializer that decodes an entry.
 - `CachePolicy::StaleWhileRevalidate` with `ttl_ms: 0` is stale at every age and serves while revalidating, a zero `stale_ms` never serves stale, and a policy with both windows zero is always expired.
 - `MutationBucket` keys entries by `EntityId`, so re-registering a mutation costs O(1) and a reset mutation ranks by its real state.
+- The `gpui` dependency moves from 0.2.2 to the officially released 0.3.0 on crates.io, with `gpui_platform` 0.3.0 supplying the app entry point. App code moves from `Application::new()` to `gpui_platform::application()`, and `AsyncApp` globals return plain values instead of `Result`. gpui 0.3 also drops the old `xattr` dependency behind the CI libc pin, so the main workflows no longer pin transitive deps at all.
 
 ### Fixed
 

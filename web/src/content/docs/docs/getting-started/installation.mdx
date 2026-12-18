@@ -22,7 +22,7 @@ gpui-query = "0.3.1"
 ```
 
 :::note
-`gpui-query` depends on `gpui` as a workspace dependency. It does not ship `gpui` itself. Your app already brings `gpui` in, and gpui-query links against the same version.
+`gpui-query` depends on `gpui` 0.3.0 (client tier and above). It does not ship `gpui` itself, so your app lists `gpui = "0.3"` and `gpui_platform = "0.3"` in its own `Cargo.toml`, and gpui-query links against that same gpui version. App startup goes through `gpui_platform::application()`. See [gpui-query on gpui 0.3](/blog/gpui-0-3) for what else moved.
 :::
 
 ## Feature flags

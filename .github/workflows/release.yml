@@ -38,11 +38,6 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # xattr 0.2.3 (via gpui -> zed-async-tar) references libc::ENOATTR,
-      # removed in libc 0.2.190; the script keeps a fresh lockfile resolvable.
-      - name: Pin dependencies below the libc ENOATTR removal
-        run: .github/scripts/pin-deps.sh
-
       # No `workspaces` override: the repo root is the workspace root and
       # rust-cache resolves the default "." against GITHUB_WORKSPACE, not the
       # job's working-directory — the old "crates/gpui-query -> target"

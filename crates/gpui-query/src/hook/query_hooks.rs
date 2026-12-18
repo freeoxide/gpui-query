@@ -327,7 +327,7 @@ pub fn fetch_query_with_signal<T, E, C, F, Fut>(
         let now_ms = super::current_time_ms();
         let Some(entity) = weak.upgrade() else { return };
 
-        let _ = entity.update(cx, |resource, cx| {
+        entity.update(cx, |resource, cx| {
             if let Some(guard) = resource.accept_current_request(request_id) {
                 match result {
                     Ok(data) => {

@@ -38,6 +38,7 @@ ahash = { version = "0.8", default-features = false, features = ["std", "compile
 [dev-dependencies]
 serde_json = { workspace = true }
 gpui = { workspace = true, features = ["test-support"] }
+gpui_platform = { workspace = true }
 proptest = "1"
 criterion = { workspace = true }
 

@@ -122,6 +122,16 @@ And use `QueryError::sanitized()` at the boundary where you convert server respo
 
 v1 re-rendered views on every internal mutation (including retry ticks). v2's `QueryObserver` / `MutationObserver` deduplicates by status, so a retrying query no longer re-renders your view on every attempt; since 0.3.0 the query observers also re-render on data-only writes to an already-`Success` entry (`set_query_data`, `hydrate`, prefetch completion), so optimistic updates reach the view while retry ticks stay silent. `MutationObserver` still dedupes by status alone. You can remove manual "did the status actually change?" guards from your render logic.
 
+## 9. Move to gpui 0.3
+
+gpui 0.3.0 is out on crates.io, and the next gpui-query release requires it. Your query code does not change. Three spots in app code do:
+
+- Add `gpui_platform = "0.3"` and start the app with `gpui_platform::application().run(...)`. `Application::new()` no longer exists.
+- Async context calls return plain values. On an `AsyncApp`, `has_global` is a `bool` instead of `Result<bool>`, and `update_global` returns your closure's value directly, so drop `Ok(...)` matches and `.ok()` unwraps around them.
+- `Entity::update` in async tasks returns `()`. Remove any `let _ =` you added to swallow its old `Result`.
+
+The [gpui 0.3 blog post](/blog/gpui-0-3) walks through each change with before-and-after code.
+
 ## What did not change
 
 - `QueryKey` and the hierarchical key model are unchanged.
