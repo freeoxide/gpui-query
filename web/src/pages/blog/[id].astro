@@ -49,6 +49,8 @@ const indexed = (await siteIndex()).find((item) => item.path === path);
     post={post}
     url={`${site.url}${path}`}
     toc={tocItems(headings)}
+    contents="float"
+    header={{ width: "wide", align: "start", coverMode: "band" }}
     back={{ label: "Back to blog", href: site.link("/blog") }}
     related={all.filter((post) => relatedIds.includes(post.id))}
     prev={prev && { title: prev.title, href: prev.href }}
