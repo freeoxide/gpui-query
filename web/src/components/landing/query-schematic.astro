@@ -3,18 +3,18 @@ import Card from "#brand/starwind/card/Card.astro";
 import Button from "#brand/starwind/button/Button.astro";
 
 const TRACES = [
-  "M144,160 H204",
-  "M336,160 H396",
-  "M544,160 H584 V70 H628",
-  "M544,160 H584 V250 H628",
+  "M104,108 H132",
+  "M230,108 H258",
+  "M374,108 H398 V46 H420",
+  "M374,108 H398 V170 H420",
 ];
 
 const ROUTES = [
-  { route: "reqNet", path: "M144,160 H584 V250 H628", dur: 1000 },
-  { route: "reqCache", path: "M144,160 H584 V70 H628", dur: 1000 },
-  { route: "serveNet", path: "M628,250 H584 V160 H144", dur: 1000 },
-  { route: "serveCache", path: "M628,70 H584 V160 H144", dur: 1000 },
-  { route: "clientNet", path: "M544,160 H584 V250 H628", dur: 600 },
+  { route: "reqNet", path: "M104,108 H398 V170 H420", dur: 1000 },
+  { route: "reqCache", path: "M104,108 H398 V46 H420", dur: 1000 },
+  { route: "serveNet", path: "M420,170 H398 V108 H104", dur: 1000 },
+  { route: "serveCache", path: "M420,46 H398 V108 H104", dur: 1000 },
+  { route: "clientNet", path: "M374,108 H398 V170 H420", dur: 600 },
 ];
 ---
 
@@ -28,50 +28,50 @@ const ROUTES = [
   </div>
 
   <div class="overflow-x-auto">
-  <svg
-    viewBox="0 0 760 320"
-    role="img"
-    aria-label="Diagram of a query traveling from your view through use_query and QueryClient to the cache and network"
-    class="block w-full min-w-xl"
-  >
-    {TRACES.map((d) => <path d={d} class="stroke-border" stroke-width="1" fill="none" />)}
+    <svg
+      viewBox="0 0 546 216"
+      role="img"
+      aria-label="Diagram of a query traveling from your view through use_query and QueryClient to the cache and network"
+      class="block w-full"
+    >
+      {TRACES.map((d) => <path d={d} class="stroke-border" stroke-width="1" fill="none" />)}
 
-    <g>
-      <rect x="24" y="136" width="120" height="48" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
-      <text x="84" y="158" text-anchor="middle" class="fill-foreground font-mono" font-size="12">render()</text>
-      <text x="84" y="173" text-anchor="middle" class="fill-muted-foreground" font-size="9">YOUR VIEW</text>
-    </g>
+      <g>
+        <rect x="12" y="85" width="92" height="46" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
+        <text x="58" y="106" text-anchor="middle" class="fill-foreground font-mono" font-size="12">render()</text>
+        <text x="58" y="121" text-anchor="middle" class="fill-muted-foreground" font-size="9">YOUR VIEW</text>
+      </g>
 
-    <g>
-      <rect x="204" y="136" width="132" height="48" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
-      <text x="270" y="158" text-anchor="middle" class="fill-foreground font-mono" font-size="12">use_query</text>
-      <text x="270" y="173" text-anchor="middle" class="fill-muted-foreground" font-size="9">HOOK</text>
-    </g>
+      <g>
+        <rect x="132" y="85" width="98" height="46" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
+        <text x="181" y="106" text-anchor="middle" class="fill-foreground font-mono" font-size="12">use_query</text>
+        <text x="181" y="121" text-anchor="middle" class="fill-muted-foreground" font-size="9">HOOK</text>
+      </g>
 
-    <g>
-      <rect data-client-rect x="396" y="136" width="148" height="48" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
-      <text x="470" y="158" text-anchor="middle" class="fill-foreground font-mono" font-size="12">QueryClient</text>
-      <text x="470" y="173" text-anchor="middle" class="fill-muted-foreground" font-size="9">GLOBAL</text>
-    </g>
+      <g>
+        <rect data-client-rect x="258" y="85" width="116" height="46" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
+        <text x="316" y="106" text-anchor="middle" class="fill-foreground font-mono" font-size="12">QueryClient</text>
+        <text x="316" y="121" text-anchor="middle" class="fill-muted-foreground" font-size="9">GLOBAL</text>
+      </g>
 
-    <g>
-      <rect data-cache-rect x="628" y="48" width="108" height="44" class="fill-card stroke-primary/70 transition-[stroke] duration-300" stroke-width="1" />
-      <text x="682" y="68" text-anchor="middle" class="fill-foreground font-mono" font-size="12">CACHE</text>
-      <text data-cache-sub x="682" y="83" text-anchor="middle" class="fill-muted-foreground" font-size="9">FRESH</text>
-    </g>
+      <g>
+        <rect data-cache-rect x="420" y="24" width="114" height="44" class="fill-card stroke-primary/70 transition-[stroke] duration-300" stroke-width="1" />
+        <text x="477" y="44" text-anchor="middle" class="fill-foreground font-mono" font-size="12">CACHE</text>
+        <text data-cache-sub x="477" y="59" text-anchor="middle" class="fill-muted-foreground" font-size="9">FRESH</text>
+      </g>
 
-    <g>
-      <rect data-network-rect x="628" y="228" width="108" height="44" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
-      <text x="682" y="248" text-anchor="middle" class="fill-foreground font-mono" font-size="12">NETWORK</text>
-      <text x="682" y="263" text-anchor="middle" class="fill-muted-foreground" font-size="9">FETCHER</text>
-    </g>
+      <g>
+        <rect data-network-rect x="420" y="148" width="114" height="44" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
+        <text x="477" y="168" text-anchor="middle" class="fill-foreground font-mono" font-size="12">NETWORK</text>
+        <text x="477" y="183" text-anchor="middle" class="fill-muted-foreground" font-size="9">FETCHER</text>
+      </g>
 
-    {ROUTES.map(({ route, path, dur }) => (
-      <circle r="3.5" class="fill-primary opacity-0" data-flight={route} data-dur={dur}>
-        <animateMotion begin="indefinite" dur={`${dur}ms`} path={path} calcMode="linear" />
-      </circle>
-    ))}
-  </svg>
+      {ROUTES.map(({ route, path, dur }) => (
+        <circle r="3.5" class="fill-primary opacity-0" data-flight={route} data-dur={dur}>
+          <animateMotion begin="indefinite" dur={`${dur}ms`} path={path} calcMode="linear" />
+        </circle>
+      ))}
+    </svg>
   </div>
 
   <div class="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center">
