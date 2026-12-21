@@ -1,9 +1,11 @@
+import { hmziq } from "@hmziqrs/brand-core/presets/hmziq";
 import { defineSite } from "@hmziqrs/brand-core/site";
 
 const REPO = "https://github.com/freeoxide/gpui-query";
 
 export default defineSite({
   id: "gpui-query",
+  preset: hmziq,
   url: "https://gpui-query.freeoxide.com",
   trailingSlash: "always",
   name: "gpui-query",

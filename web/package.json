@@ -26,6 +26,7 @@
   "dependencies": {
     "@hmziqrs/brand-astro": "0.3.2",
     "@hmziqrs/brand-core": "0.3.2",
+    "@hmziqrs/brand-textures": "0.3.2",
     "@inlang/paraglide-js": "3.5.1",
     "@inlang/plugin-message-format": "4.6.4",
     "@lucide/astro": "^1.48.0",
