@@ -36,7 +36,7 @@ export default defineSite({
     { label: "Changelog", href: "/changelog" },
     { label: "FAQ", href: "/faq" },
   ],
-  cta: { label: "Get Started", href: "/docs/getting-started/installation" },
+  cta: { label: "Get started", href: "/docs/getting-started/installation" },
   footer: {
     variant: "columns",
     columns: [
