@@ -5,6 +5,6 @@ import site from "../site";
 const agentFiles = ["llms.txt", "llms-full.txt"].map((name) => `# ${name}: ${site.url}/${name}\n`).join("");
 
 export const GET: APIRoute = () =>
-  new Response(`${robotsText({ sitemapUrl: `${site.url}/sitemap.xml` }).trimEnd()}\n\n${agentFiles}`, {
+  new Response(`${robotsText({ sitemapUrl: `${site.url}/sitemap-index.xml` }).trimEnd()}\n\n${agentFiles}`, {
     headers: { "content-type": "text/plain; charset=utf-8" },
   });

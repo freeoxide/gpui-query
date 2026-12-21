@@ -8,7 +8,7 @@ export default defineSite({
   trailingSlash: "always",
   name: "gpui-query",
   wordmark: "gpui-query",
-  maker: false,
+  maker: "by freeoxide",
   tagline: "Async state management for GPUI.",
   description:
     "Zero-boilerplate async state management for GPUI. Brings TanStack Query patterns to Rust and the Zed editor's GPUI framework with caching, retry, cooperative cancellation, and persistence.",
@@ -27,7 +27,7 @@ export default defineSite({
     measurementId: "G-V2TY39PKSH",
   },
   feeds: { rss: "/feed.xml" },
-  sitemap: "/sitemap.xml",
+  sitemap: "/sitemap-index.xml",
   nav: [
     { label: "Docs", href: "/docs" },
     { label: "Blog", href: "/blog" },

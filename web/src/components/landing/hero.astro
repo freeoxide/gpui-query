@@ -14,7 +14,6 @@ import QuerySchematic from "./query-schematic.astro";
   lede="gpui-query wires network, cache, retry, and revalidation into one small API for GPUI applications."
   install="cargo add gpui-query"
 >
-  <div slot="stage" aria-hidden="true" data-hero-glow class="pointer-events-none absolute inset-0" style="background: radial-gradient(40rem circle at var(--mx, 50%) var(--my, 30%), color-mix(in oklab, var(--primary) 14%, transparent), transparent 70%)"></div>
   <Fragment slot="actions">
     <Button href="/docs/getting-started/installation/" size="lg">
       Get Started
@@ -29,15 +28,3 @@ import QuerySchematic from "./query-schematic.astro";
     <QuerySchematic />
   </Fragment>
 </ProductHero>
-
-<script>
-  const hero = document.querySelector<HTMLElement>("[data-hero]");
-  const glow = hero?.querySelector<HTMLElement>("[data-hero-glow]");
-  if (hero && glow) {
-    hero.addEventListener("mousemove", (event: MouseEvent) => {
-      const rect = hero.getBoundingClientRect();
-      glow.style.setProperty("--mx", `${event.clientX - rect.left}px`);
-      glow.style.setProperty("--my", `${event.clientY - rect.top}px`);
-    });
-  }
-</script>
