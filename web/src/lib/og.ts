@@ -1,23 +1,39 @@
-import { color, readTheme, svgPaint } from "@hmziqrs/brand-core/color";
-import { ogCardFor, renderOgPng, type OgCtx, type OgEntryLike } from "@hmziqrs/brand-core/og";
-import { Resvg } from "@resvg/resvg-js";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { color, readTheme, svgPaint } from "@hmziqrs/brand-core/color";
+import paletteCss from "@hmziqrs/brand-core/palette.css?raw";
+import type { SiteEntry } from "@hmziqrs/brand-core/site-index";
+import type { Ctx } from "@hmziqrs/brand-core/social/parts";
+import { settings, sizes } from "@hmziqrs/brand-core/social/settings";
+import { signedCard, signedSite } from "@hmziqrs/brand-core/social/signed";
+import systemCss from "@hmziqrs/brand-core/system.css?raw";
+import { Resvg } from "@resvg/resvg-js";
 import site from "../site";
+import { heroTitle } from "./page-meta";
 
 const require = createRequire(import.meta.url);
-const core = (path: string) => require.resolve(`@hmziqrs/brand-core/${path}`);
+const fonts = dirname(require.resolve("@hmziqrs/brand-core/assets/fonts/onest-latin-400-normal.ttf"));
 
-const ctx: OgCtx = {
-  Resvg,
-  fontFiles: [400, 500, 600].map((weight) => core(`assets/fonts/onest-latin-${weight}-normal.ttf`)),
-  color,
-  svgPaint,
-};
+const ctx: Ctx = { Resvg, fontFiles: settings.fonts.map((file) => join(fonts, file)), color, svgPaint };
+const theme = readTheme(`${paletteCss}\n${systemCss}`).dark;
+const signed = signedSite({ url: site.url, name: site.name, maker: site.maker }, "Gq");
 
-const theme = readTheme(["palette.css", "system.css"].map((file) => readFileSync(core(file), "utf8")).join("\n")).dark;
+export function siteCard(): Uint8Array<ArrayBuffer> {
+  const card = signedCard(ctx, theme, {
+    ...sizes.og,
+    site: signed,
+    title: heroTitle,
+    accent: true,
+    lede: site.tagline,
+    rings: site.name,
+  });
+  return new Uint8Array(card);
+}
 
-export function ogResponse(entry: OgEntryLike | null): Response {
-  const png = new Uint8Array(renderOgPng(ctx, theme, site, ogCardFor(entry, site)));
-  return new Response(png, { headers: { "content-type": "image/png" } });
+export function pageCard(entry: SiteEntry): Uint8Array<ArrayBuffer> {
+  const post =
+    entry.kind === "blog" && entry.date ? { date: new Date(entry.date).toISOString() } : { path: entry.path };
+  return new Uint8Array(
+    signedCard(ctx, theme, { ...sizes.og, site: signed, title: entry.title, ...post, rings: entry.title }),
+  );
 }

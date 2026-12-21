@@ -1,6 +1,6 @@
 # Website
 
-Marketing site, blog, and docs for gpui-query. Astro 7 static output on `@hmziqrs/brand-core`, `@hmziqrs/brand-astro`, and `@hmziqrs/brand-check`, all pinned to 0.3.2. Deploys as the `gpui-query` Cloudflare Worker through the `cf` CLI.
+Marketing site, blog, and docs for gpui-query. Astro 7 static output on `@hmziqrs/brand-core`, `@hmziqrs/brand-astro`, `@hmziqrs/brand-textures`, and `@hmziqrs/brand-check`, all pinned to 0.3.3. Deploys as the `gpui-query` Cloudflare Worker through the `cf` CLI.
 
 ## Commands
 

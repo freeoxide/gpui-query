@@ -1,6 +1,6 @@
 # gpui-query website
 
-Marketing site, blog, and docs for [gpui-query](https://github.com/freeoxide/gpui-query). Built with [Astro](https://astro.build) 7 and the `@hmziqrs/brand-*` 0.3.2 kit, deployed as a static-assets Cloudflare Worker.
+Marketing site, blog, and docs for [gpui-query](https://github.com/freeoxide/gpui-query). Built with [Astro](https://astro.build) 7 and the `@hmziqrs/brand-*` 0.3.3 kit, deployed as a static-assets Cloudflare Worker.
 
 ## Commands
 

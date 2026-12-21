@@ -20,7 +20,7 @@ export default defineSite({
   contactEmail: "hmziqrs@gmail.com",
   github: REPO,
   copyright: { holder: "freeoxide", href: "https://freeoxide.com" },
-  author: { name: "hmziqrs", symbol: "Hm", href: "https://github.com/hmziqrs" },
+  author: { name: "hmziqrs", symbol: "Hq", href: "https://github.com/hmziqrs" },
   firebase: {
     apiKey: "AIzaSyCux3FsCYpaoEyhKoLQQ-9X3NUxao6Uj1U",
     authDomain: "gpui-query.firebaseapp.com",

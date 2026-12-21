@@ -28,7 +28,11 @@
   ! Cache-Control
   Cache-Control: public, max-age=3600
 
-/sitemap.xml
+/sitemap-index.xml
+  ! Cache-Control
+  Cache-Control: public, max-age=3600
+
+/sitemap-0.xml
   ! Cache-Control
   Cache-Control: public, max-age=3600
 

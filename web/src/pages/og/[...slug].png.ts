@@ -1,11 +1,13 @@
-import type { SiteEntry } from "@hmziqrs/brand-core/site-index";
-import type { APIRoute, GetStaticPaths } from "astro";
-import { ogResponse } from "../../lib/og";
+import type { APIRoute, GetStaticPaths, InferGetStaticPropsType } from "astro";
+import { pageCard } from "../../lib/og";
 import { siteIndex } from "../../lib/site-index";
 
-export const getStaticPaths = (async () =>
-  (await siteIndex())
+export const getStaticPaths = (async () => {
+  const entries = await siteIndex();
+  return entries
     .filter((entry) => entry.slug !== "")
-    .map((entry) => ({ params: { slug: entry.slug }, props: { entry } }))) satisfies GetStaticPaths;
+    .map((entry) => ({ params: { slug: entry.slug }, props: { entry } }));
+}) satisfies GetStaticPaths;
 
-export const GET: APIRoute<{ entry: SiteEntry }> = ({ props }) => ogResponse(props.entry);
+export const GET: APIRoute<InferGetStaticPropsType<typeof getStaticPaths>> = ({ props }) =>
+  new Response(pageCard(props.entry), { headers: { "content-type": "image/png" } });

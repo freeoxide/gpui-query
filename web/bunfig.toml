@@ -5,7 +5,15 @@ semi = true
 tabWidth = 2
 trailingComma = "all"
 sortPackageJson = false
-ignorePatterns = ["**/dist/**", "**/.astro/**", "src/paraglide/**", "src/content/**", "project.inlang/cache/**"]
+ignorePatterns = [
+  "**/node_modules/**",
+  "**/.cloudflare/**",
+  "**/dist/**",
+  "**/.astro/**",
+  "src/paraglide/**",
+  "src/content/**",
+  "**/project.inlang/cache/**",
+]
 
 [lint]
 typeAware = true
@@ -88,3 +96,9 @@ complexity = ["error", { max = 15 }]
 files = ["**/src/**"]
 [lint.overrides.rules]
 "no-console" = "error"
+
+[[lint.overrides]]
+files = ["**/*.test.ts", "**/scripts/**", "**/brand-dev-check.*"]
+[lint.overrides.rules]
+"no-console" = "off"
+"max-lines-per-function" = "off"

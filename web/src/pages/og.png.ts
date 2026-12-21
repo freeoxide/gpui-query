@@ -1,5 +1,4 @@
 import type { APIRoute } from "astro";
-import { ogResponse } from "../lib/og";
-import { heroTitle, pageMeta } from "../lib/page-meta";
+import { siteCard } from "../lib/og";
 
-export const GET: APIRoute = () => ogResponse({ title: heroTitle, description: pageMeta.home.description });
+export const GET: APIRoute = () => new Response(siteCard(), { headers: { "content-type": "image/png" } });
