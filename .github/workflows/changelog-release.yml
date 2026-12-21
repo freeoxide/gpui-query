@@ -124,8 +124,8 @@ jobs:
             -e 's|main crate \(v[0-9]+\.[0-9]+\.[0-9]+\)|main crate (v'"$VERSION"')|g' \
             README.md \
             crates/gpui-query/README.md \
-            web/src/content/docs/docs/getting-started/installation.mdx \
-            web/src/content/docs/docs/guides/persistence.mdx \
+            web/src/content/docs/getting-started/installation.md \
+            web/src/content/docs/guides/persistence.md \
             skills/gpui-query/SKILL.md \
             skills/gpui-query-extensions/SKILL.md \
             AGENTS.md
@@ -144,7 +144,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add crates/gpui-query/Cargo.toml crates/gpui-query-http/Cargo.toml crates/gpui-query-persist/Cargo.toml README.md crates/gpui-query/README.md web/src/content/docs/docs/getting-started/installation.mdx web/src/content/docs/docs/guides/persistence.mdx skills/gpui-query/SKILL.md skills/gpui-query-extensions/SKILL.md AGENTS.md
+          git add crates/gpui-query/Cargo.toml crates/gpui-query-http/Cargo.toml crates/gpui-query-persist/Cargo.toml README.md crates/gpui-query/README.md web/src/content/docs/getting-started/installation.md web/src/content/docs/guides/persistence.md skills/gpui-query/SKILL.md skills/gpui-query-extensions/SKILL.md AGENTS.md
           git diff --cached --quiet || git commit -m "chore: bump gpui-query version to v${{ steps.changelog.outputs.version }}"
 
       - name: Create Git tag
@@ -313,21 +313,22 @@ jobs:
           ref: ${{ needs.check-and-release.outputs.tag }}
 
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
 
+      # why: cf refuses to load cloudflare.config.ts on Bun and needs Node 24.22+.
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: "^24.22.0"
 
       - name: Install web dependencies
         run: bun install --frozen-lockfile
 
       - name: Build
         run: bun run build
-        env:
-          CLOUDFLARE_INCLUDE_PROCESS_ENV: "true"
 
-      - name: Deploy to Cloudflare Pages
-        run: npx wrangler pages deploy dist/client --project-name=gpui-query --branch=master
+      - name: Deploy to Cloudflare Workers
+        run: bunx cf deploy ./dist
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

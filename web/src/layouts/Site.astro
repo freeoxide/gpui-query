@@ -1,0 +1,28 @@
+---
+import "../styles/app.css";
+import SiteLayout from "#brand/blocks/site/site-layout.astro";
+import { ogPathFor } from "@hmziqrs/brand-core/og";
+import type { SiteHeadProps } from "@hmziqrs/brand-core/props";
+import { twinPath } from "@hmziqrs/brand-core/site-index";
+import SiteFoot from "../components/site-foot.astro";
+import SiteNav from "../components/site-nav.astro";
+
+interface Props {
+  head: SiteHeadProps & { title: string };
+}
+
+const { head } = Astro.props;
+const path = Astro.url.pathname;
+const generated = head.noindex
+  ? {}
+  : {
+      image: { src: ogPathFor(path), width: 1200, height: 630, alt: head.title },
+      twins: { md: twinPath(path, ".md"), txt: twinPath(path, ".txt") },
+    };
+---
+
+<SiteLayout head={{ ...generated, ...head }} rhythm="flush">
+  <SiteNav slot="header" />
+  <slot />
+  <SiteFoot slot="footer" />
+</SiteLayout>

@@ -1,0 +1,36 @@
+---
+import BlogIndex from "#brand/blocks/content/blog-index.astro";
+import { blog } from "@hmziqrs/brand-core/structured-data";
+import Site from "../../layouts/Site.astro";
+import { pageMeta } from "../../lib/page-meta";
+import { blogEntries, postItem } from "../../lib/site-index";
+import site from "../../site";
+
+const { title, description } = pageMeta.blog;
+const entries = await blogEntries();
+const posts = await Promise.all(entries.map(postItem));
+const topics = [...new Set(entries.map(({ data }) => data.category))];
+const structuredData = blog({
+  name: "gpui-query Blog",
+  url: `${site.url}/blog/`,
+  description,
+  posts: entries.map(({ id, data }) => ({
+    headline: data.title,
+    description: data.description,
+    url: `${site.url}/blog/${id}/`,
+    image: `${site.url}/og/blog/${id}.png`,
+    datePublished: data.date,
+    author: { name: data.author ?? "hmziqrs" },
+  })),
+});
+---
+
+<Site head={{ title: `${title} - gpui-query`, description, structuredData }}>
+  <BlogIndex
+    posts={posts}
+    topics={topics}
+    title={title}
+    lede="Announcements, deep dives, and updates about gpui-query."
+    data-pagefind-ignore
+  />
+</Site>

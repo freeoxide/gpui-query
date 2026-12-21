@@ -1,0 +1,59 @@
+---
+import PostArticle from "#brand/blocks/content/post-article.astro";
+import { prevNext, relatedPosts } from "@hmziqrs/brand-core/content";
+import { ogPathFor } from "@hmziqrs/brand-core/og";
+import { postJsonLd } from "@hmziqrs/brand-core/structured-data";
+import { render, type CollectionEntry } from "astro:content";
+import Site from "../../layouts/Site.astro";
+import { tocItems } from "../../lib/toc";
+import { blogEntries, postItem, siteIndex } from "../../lib/site-index";
+import site from "../../site";
+
+interface Props {
+  entry: CollectionEntry<"blog">;
+}
+
+export async function getStaticPaths() {
+  return (await blogEntries()).map((entry) => ({ params: { id: entry.id }, props: { entry } }));
+}
+
+const { entry } = Astro.props;
+const { id, data } = entry;
+const { Content, headings } = await render(entry);
+const path = site.link(`/blog/${id}`);
+const all = await Promise.all((await blogEntries()).map(async (post) => ({ id: post.id, ...(await postItem(post)) })));
+const relatedIds = relatedPosts(
+  all.map((post) => ({ id: post.id, tags: post.tags, category: post.topic, date: post.date })),
+  { id, tags: data.tags, category: data.category },
+).map((post) => post.id);
+const { prev, next } = prevNext(
+  all.map((post) => ({ id: post.id, title: post.title, href: site.link(`/blog/${post.id}`) })),
+  id,
+);
+const post = await postItem(entry);
+const indexed = (await siteIndex()).find((item) => item.path === path);
+---
+
+<Site
+  head={{
+    title: `${data.title} - gpui-query Blog`,
+    description: data.description,
+    type: "article",
+    published: data.date,
+    modified: data.updated,
+    tags: data.tags,
+    structuredData: indexed && postJsonLd(indexed, { ...site, image: ogPathFor(path) }),
+  }}
+>
+  <PostArticle
+    post={post}
+    url={`${site.url}${path}`}
+    toc={tocItems(headings)}
+    back={{ label: "Back to blog", href: site.link("/blog") }}
+    related={all.filter((post) => relatedIds.includes(post.id))}
+    prev={prev && { title: prev.title, href: prev.href }}
+    next={next && { title: next.title, href: next.href }}
+  >
+    <Content />
+  </PostArticle>
+</Site>

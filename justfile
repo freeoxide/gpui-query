@@ -41,13 +41,13 @@ wasm-check:
     cargo build --target wasm32-unknown-unknown -p gpui-query-http --features reqwest
     cargo build --all-features
 
-# ---- Website (Astro + Starlight) ----
+# ---- Website (Astro) ----
 
 # Install web dependencies
 web-install:
     cd web && bun install
 
-# Build the website (marketing, blog, and /docs/** — output in dist/client)
+# Build the website (marketing, blog, and /docs/** — output in dist)
 web-build:
     cd web && bun run build
 

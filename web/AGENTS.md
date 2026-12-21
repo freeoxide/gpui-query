@@ -1,33 +1,35 @@
-# Website (Astro + Starlight)
+# Website
 
-This is the gpui-query website: a static Astro + Starlight site deployed to
-Cloudflare Pages. The migration from TanStack Start + Docusaurus is complete:
-do **not** reintroduce Vite+, TanStack Start, or Docusaurus.
+Marketing site, blog, and docs for gpui-query. Astro 7 static output on `@hmziqrs/brand-core`, `@hmziqrs/brand-astro`, and `@hmziqrs/brand-check`, all pinned to 0.3.2. Deploys as the `gpui-query` Cloudflare Worker through the `cf` CLI.
 
-## Commands (run from `web/`)
+## Commands
 
-- `bun install` — install dependencies.
-- `bun run dev` — Astro dev server on http://localhost:3000.
-- `bun run build` — full production build: OG images → `astro build` → Pagefind
-  index → `llms.txt` / `.md` alternatives. Output is `dist/client/`.
-- `bun run preview` — serve the built site.
+Run from `web/` with Bun.
+
+- `bun run dev`: dev server on port 3000.
+- `bun run build`: `astro build` into `dist/`. The brand() integration runs Pagefind during the build.
+- `bun run preview`: serve the built site.
+- `bun run deploy`: build, then `cf deploy ./dist`. `deploy:preview` runs `cf previews deploy ./dist`; `deploy:dry` runs `cf deploy ./dist --dry-run`.
+- Gates: `bun run lint`, `fmt:check`, `brand:check`, `i18n:check`, `doctor`, `check-types`, `test`.
+
+## Deploy
+
+- Set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+- The `cf` binary needs Node 22.23 or newer.
+- Worker settings are in `cloudflare.config.ts`: name `gpui-query`, forced trailing slashes, a 404 page for misses.
 
 ## Layout
 
-- `src/pages/**` — Astro routes (marketing, blog, legal).
-- `src/content/docs/docs/**` — Starlight docs served at `/docs/**`.
-- `src/content/blog/**` — blog posts (MDX).
-- `src/layouts/BaseLayout.astro` — app shell; `src/styles/starlight.css` — docs
-  theme layered on shared tokens.
-- Interactive UI is native Astro with inline `<script>` blocks; there are no React islands.
-- Package manager is **bun**.
+- `src/pages/**`: routes, plus the llms, sitemap, and feed endpoints, `robots.txt`, `/og/**.png`, and the `.md`/`.txt` twins.
+- `src/lib/site-index.ts`: source for those endpoints. `faq.ts`, `legal.ts`, `page-meta.ts`: shared copy.
+- `src/content/docs/**/*.md`: docs. Frontmatter: `title`, `lede`, `group`, `order`.
+- `src/content/blog/*.md`: blog posts.
+- `src/site.ts`: identity, nav, footer.
+- `icons/`, `public/logo.svg`, `public/logo.png`: generated from `brand/` by `bun brand/generate.mjs` at the repo root. Do not edit by hand.
 
 ## Conventions
 
-- Canonical URLs are no-trailing-slash; `build.format: "directory"` with `trailingSlash: "ignore"` keeps output in directories so both `/docs` and `/docs/` serve.
-- Shared design tokens live in `../shared/tokens.css` — consume them, don't
-  recolor.
-- Docs internal links must sit under `/docs/**` (root-absolute `/api/...` links
-  404).
-- Search is one combined Pagefind index (`data-pagefind-body` on the app
-  `<main>` and on Starlight content).
+- Callouts are blockquotes: `> [!NOTE]`.
+- Comments: none, except a one-line `// why: ...` when a constraint needs one. `brand-check` enforces this.
+- UI: run `bunx hmziq-brand find` and `show` before writing markup (see the `brand-ui` skill). Migrations follow `brand-migrate`.
+- Prose follows the copywriting rules in the root AGENTS.md.

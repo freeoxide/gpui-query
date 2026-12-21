@@ -1,0 +1,62 @@
+---
+import { ArrowRight, Cpu, Database, Layers } from "@lucide/astro";
+import { cn } from "#brand/brand-utils.ts";
+import Section from "#brand/blocks/site/section.astro";
+
+const layers = [
+  {
+    index: "L1",
+    icon: Layers,
+    label: "Hook Layer",
+    items: "use_query / use_mutation / use_infinite_query",
+    tint: "bg-primary/7",
+  },
+  {
+    index: "L2",
+    icon: Cpu,
+    label: "Client Layer",
+    items: "QueryClient / Registry / GC",
+    tint: "bg-primary/4",
+  },
+  {
+    index: "L3",
+    icon: Database,
+    label: "Core Layer",
+    items: "QueryResource / CachePolicy / QueryKey",
+    tint: "bg-primary/2",
+  },
+];
+---
+
+<Section
+  pad="section"
+  title="Three layers, one direction"
+  lede="Each layer has a single responsibility. Data flows down, results flow back up."
+>
+  <div class="mx-auto flex w-full max-w-2xl flex-col">
+    {
+      layers.map(({ icon: Icon, ...layer }, i) => (
+        <>
+          {i > 0 && <div class="mx-auto h-9 w-px bg-border" aria-hidden="true" />}
+          <div class={cn("flex items-center gap-4 rounded-card border border-l-2 border-border border-l-primary px-6 py-4", layer.tint)}>
+            <span class="font-mono text-xs text-brand-ink">{layer.index}</span>
+            <Icon size={20} class="shrink-0 text-brand-ink" aria-hidden="true" />
+            <div class="min-w-0">
+              <p class="font-heading text-sm font-semibold uppercase text-foreground">{layer.label}</p>
+              <p class="mt-1 font-mono text-sm break-words text-muted-foreground">{layer.items}</p>
+            </div>
+          </div>
+        </>
+      ))
+    }
+
+    <div class="mt-12 flex flex-wrap items-center justify-center gap-2 font-mono text-xs text-muted-foreground">
+      <span class="text-muted-foreground">data flows</span>
+      <span class="text-brand-ink">use_query</span>
+      <ArrowRight size={13} aria-hidden="true" />
+      <span class="text-brand-ink">QueryClient</span>
+      <ArrowRight size={13} aria-hidden="true" />
+      <span class="text-brand-ink">QueryResource</span>
+    </div>
+  </div>
+</Section>

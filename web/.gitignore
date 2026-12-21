@@ -1,19 +1,9 @@
-node_modules
-.DS_Store
-dist
-dist-ssr
-*.local
+node_modules/
+dist/
+.astro/
+.cloudflare/
+src/paraglide/
+project.inlang/cache/
 .env
-.nitro
-.tanstack
-.astro
-.wrangler
-.output
-.vinxi
-__unconfig*
-todos.json
-public/docs/
-src/routeTree.gen.ts
-
-# Local Playwright/MCP artifacts
-.playwright-mcp/
+.env.*
+!.env.example

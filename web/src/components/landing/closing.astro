@@ -1,0 +1,30 @@
+---
+import Section from "#brand/blocks/site/section.astro";
+import CopyRow from "#brand/components/copy-row.astro";
+import BrandIcon from "#brand/components/brand-icon.astro";
+import Button from "#brand/starwind/button/Button.astro";
+import { ArrowRight } from "@lucide/astro";
+---
+
+<Section
+  width="narrow"
+  pad="section"
+  layout="center"
+  class="border-t border-border"
+  title="Ship the lifecycle once"
+  lede="Add the crate, keep your views small, and let QueryClient own the async state machine."
+>
+  <div class="flex justify-center">
+    <CopyRow value="cargo add gpui-query" kind="command" size="card" copy="label" />
+  </div>
+  <div class="flex flex-col items-center justify-center gap-4 sm:flex-row">
+    <Button href="/docs/" size="lg">
+      Get Started
+      <ArrowRight class="size-4" aria-hidden="true" />
+    </Button>
+    <Button href="https://github.com/freeoxide/gpui-query" target="_blank" rel="noopener noreferrer" variant="outline" size="lg">
+      <BrandIcon platform="github" class="size-4" />
+      Star on GitHub
+    </Button>
+  </div>
+</Section>

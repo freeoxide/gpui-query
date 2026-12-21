@@ -1,0 +1,47 @@
+---
+import "../../styles/app.css";
+import DocsLayout from "#brand/blocks/content/docs-layout.astro";
+import { docsHref, docsTrail } from "@hmziqrs/brand-core/docs-reference";
+import { twinPath } from "@hmziqrs/brand-core/site-index";
+import { docsJsonLd, serializeJsonLd } from "@hmziqrs/brand-core/structured-data";
+import { getCollection, render, type CollectionEntry } from "astro:content";
+import SiteFoot from "../../components/site-foot.astro";
+import SiteNav from "../../components/site-nav.astro";
+import { docsSite } from "../../lib/docs-site";
+import { tocItems } from "../../lib/toc";
+import site from "../../site";
+
+interface Props {
+  entry: CollectionEntry<"docs">;
+}
+
+export async function getStaticPaths() {
+  const entries = await getCollection("docs", (entry) => !entry.data.draft);
+  return entries.map((entry) => ({ params: { slug: entry.id === "index" ? undefined : entry.id }, props: { entry } }));
+}
+
+const { entry } = Astro.props;
+const docs = await docsSite();
+const slug = entry.id === "index" ? "" : entry.id;
+const page = docs.pages[`${site.lang}/${slug}`];
+if (!page) throw new Error(`No docs page for ${entry.id}`);
+
+const { Content, headings } = await render(entry);
+const path = site.link(docsHref(docs, site.lang, slug));
+const trail = docsTrail(docs, page);
+const jsonLd = docsJsonLd(site, [
+  { name: "Docs", url: site.link("/docs") },
+  ...(slug ? [{ name: page.title, url: path }] : []),
+]);
+---
+
+<DocsLayout site={docs} page={{ ...page, slug: slug || "index" }} toc={tocItems(headings)} trail={trail} homeHref="/">
+  <SiteNav slot="header" />
+  <SiteFoot slot="footer" />
+  <Fragment slot="head">
+    <link rel="alternate" type="text/markdown" href={`${site.url}${twinPath(path, ".md")}`} />
+    <link rel="alternate" type="text/plain" href={`${site.url}${twinPath(path, ".txt")}`} />
+    <script type="application/ld+json" is:inline set:html={serializeJsonLd(jsonLd)} />
+  </Fragment>
+  <Content />
+</DocsLayout>

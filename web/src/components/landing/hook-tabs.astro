@@ -1,0 +1,89 @@
+---
+import Section from "#brand/blocks/site/section.astro";
+import TabStrip from "#brand/components/tab-strip.astro";
+import CodeLines from "#brand/components/code-lines.astro";
+interface HookTab {
+  id: string;
+  returns: string;
+  code: string;
+}
+
+const HOOK_TABS: HookTab[] = [
+  {
+    id: "use_query",
+    returns: "(Entity<QueryResource<T, E>>, Subscription)",
+    code: `let (users, _sub) = use_query(
+    QueryOptions::new("users")
+        .cache_policy(CachePolicy::StaleWhileRevalidate {
+            ttl_ms: 60_000,
+            stale_ms: 300_000,
+        })
+        .retry_policy(RetryPolicy::new(3).with_exponential_backoff()),
+    |signal| async move { fetch_users(&signal).await },
+    cx,
+);`,
+  },
+  {
+    id: "use_mutation",
+    returns: "(Entity<MutationResource<V, T, E>>, Subscription)",
+    code: `let (create, _sub) = use_mutation((), cx);
+
+mutate_with_callbacks(
+    &create,
+    NewUser { name: "Alice" },
+    |vars| async move { create_user(vars).await },
+    MutationCallbacks::new()
+        .on_success(|_| { /* invalidate "users" */ })
+        .on_error(|err| eprintln!("failed: {err:?}")),
+    cx,
+);`,
+  },
+  {
+    id: "use_infinite_query",
+    returns: "(Entity<InfiniteQueryResource<P, E>>, Subscription)",
+    code: `let (feed, _sub) = use_infinite_query(
+    InfiniteQueryOptions::new(QueryKey::from(["feed"]))
+        .max_pages(Some(10)),
+    |last_page| async move {
+        let cursor = last_page.map(|p| p.cursor());
+        let page = fetch_page(cursor).await?;
+        Ok((page.items, page.has_more))
+    },
+    cx,
+);`,
+  },
+];
+---
+
+<Section
+  title="Three hooks. That's the API."
+  layout="split"
+  lede="Queries, mutations, and pagination share the same shape: a key, an async function, and your context. Everything returns an Entity you read in render."
+  more={{ label: "Read the guide", href: "/docs/" }}
+  class="border-t border-border py-16 md:py-24"
+>
+  <div class="relative">
+    <div class="min-w-0 overflow-hidden rounded-card border border-border bg-card shadow-raised">
+      <TabStrip
+        variant="segmented"
+        driver="panel"
+        label="Hook examples"
+        items={HOOK_TABS.map((t) => ({ value: t.id, label: t.id }))}
+        value="use_query"
+        class="gap-0 p-2"
+      >
+        {HOOK_TABS.map((t) => (
+          <Fragment slot={"panel-" + t.id}>
+            <div class="overflow-hidden rounded-card-inner border border-border">
+              <CodeLines code={t.code} lang="rust" />
+              <div class="border-t border-border px-4 py-2 font-mono text-xs text-muted-foreground">
+                <span class="text-brand-ink">→ </span>
+                {t.returns}
+              </div>
+            </div>
+          </Fragment>
+        ))}
+      </TabStrip>
+    </div>
+  </div>
+</Section>

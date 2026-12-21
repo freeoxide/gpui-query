@@ -1,0 +1,261 @@
+---
+import Card from "#brand/starwind/card/Card.astro";
+import Button from "#brand/starwind/button/Button.astro";
+
+const TRACES = [
+  "M144,160 H204",
+  "M336,160 H396",
+  "M544,160 H584 V70 H628",
+  "M544,160 H584 V250 H628",
+];
+
+const ROUTES = [
+  { route: "reqNet", path: "M144,160 H584 V250 H628", dur: 1000 },
+  { route: "reqCache", path: "M144,160 H584 V70 H628", dur: 1000 },
+  { route: "serveNet", path: "M628,250 H584 V160 H144", dur: 1000 },
+  { route: "serveCache", path: "M628,70 H584 V160 H144", dur: 1000 },
+  { route: "clientNet", path: "M544,160 H584 V250 H628", dur: 600 },
+];
+---
+
+<Card data-schematic class="gap-0 py-0">
+  <div class="flex items-center gap-2 border-b px-4 py-2">
+    <span class="font-mono text-xs text-muted-foreground">schematic://query-path</span>
+    <span class="ml-auto flex items-center gap-2 text-xs font-medium text-brand-ink">
+      <span data-live-dot class="size-2 bg-primary"></span>
+      LIVE
+    </span>
+  </div>
+
+  <div class="overflow-x-auto">
+  <svg
+    viewBox="0 0 760 320"
+    role="img"
+    aria-label="Diagram of a query traveling from your view through use_query and QueryClient to the cache and network"
+    class="block w-full min-w-xl"
+  >
+    {TRACES.map((d) => <path d={d} class="stroke-border" stroke-width="1" fill="none" />)}
+
+    <g>
+      <rect x="24" y="136" width="120" height="48" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
+      <text x="84" y="158" text-anchor="middle" class="fill-foreground font-mono" font-size="12">render()</text>
+      <text x="84" y="173" text-anchor="middle" class="fill-muted-foreground" font-size="9">YOUR VIEW</text>
+    </g>
+
+    <g>
+      <rect x="204" y="136" width="132" height="48" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
+      <text x="270" y="158" text-anchor="middle" class="fill-foreground font-mono" font-size="12">use_query</text>
+      <text x="270" y="173" text-anchor="middle" class="fill-muted-foreground" font-size="9">HOOK</text>
+    </g>
+
+    <g>
+      <rect data-client-rect x="396" y="136" width="148" height="48" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
+      <text x="470" y="158" text-anchor="middle" class="fill-foreground font-mono" font-size="12">QueryClient</text>
+      <text x="470" y="173" text-anchor="middle" class="fill-muted-foreground" font-size="9">GLOBAL</text>
+    </g>
+
+    <g>
+      <rect data-cache-rect x="628" y="48" width="108" height="44" class="fill-card stroke-primary/70 transition-[stroke] duration-300" stroke-width="1" />
+      <text x="682" y="68" text-anchor="middle" class="fill-foreground font-mono" font-size="12">CACHE</text>
+      <text data-cache-sub x="682" y="83" text-anchor="middle" class="fill-muted-foreground" font-size="9">FRESH</text>
+    </g>
+
+    <g>
+      <rect data-network-rect x="628" y="228" width="108" height="44" class="fill-card stroke-border transition-[stroke] duration-300" stroke-width="1" />
+      <text x="682" y="248" text-anchor="middle" class="fill-foreground font-mono" font-size="12">NETWORK</text>
+      <text x="682" y="263" text-anchor="middle" class="fill-muted-foreground" font-size="9">FETCHER</text>
+    </g>
+
+    {ROUTES.map(({ route, path, dur }) => (
+      <circle r="3.5" class="fill-primary opacity-0" data-flight={route} data-dur={dur}>
+        <animateMotion begin="indefinite" dur={`${dur}ms`} path={path} calcMode="linear" />
+      </circle>
+    ))}
+  </svg>
+  </div>
+
+  <div class="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center">
+    <div class="flex gap-2">
+      <Button type="button" size="sm" variant="default" data-action="refetch" class="font-mono">refetch()</Button>
+      <Button type="button" size="sm" variant="outline" data-action="invalidate" class="font-mono">invalidate()</Button>
+    </div>
+    <p class="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground sm:text-end">
+      <span aria-hidden="true" class="text-brand-ink">▸ </span><span data-log-text>observer attached · watching "users"</span>
+    </p>
+  </div>
+</Card>
+
+<script>
+  type Step = { at: number; go: () => void };
+  type CacheState = "fresh" | "stale";
+
+  const REVALIDATE_EVERY_MS = 14000;
+
+  class QuerySchematic {
+    private readonly liveDot: HTMLElement | null;
+    private readonly clientRect: SVGRectElement | null;
+    private readonly cacheRect: SVGRectElement | null;
+    private readonly cacheSub: SVGTextElement | null;
+    private readonly networkRect: SVGRectElement | null;
+    private readonly logText: HTMLElement | null;
+    private readonly refetchBtn: HTMLButtonElement | null;
+    private readonly invalidateBtn: HTMLButtonElement | null;
+    private readonly reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    private readonly circles = new Map<string, SVGCircleElement>();
+    private readonly flights = new Map<string, boolean>();
+    private readonly timeouts = new Set<number>();
+    private cache: CacheState = "fresh";
+    private busy = false;
+    private interval: number | undefined;
+
+    constructor(root: HTMLElement) {
+      this.liveDot = root.querySelector<HTMLElement>("[data-live-dot]");
+      this.clientRect = root.querySelector<SVGRectElement>("[data-client-rect]");
+      this.cacheRect = root.querySelector<SVGRectElement>("[data-cache-rect]");
+      this.cacheSub = root.querySelector<SVGTextElement>("[data-cache-sub]");
+      this.networkRect = root.querySelector<SVGRectElement>("[data-network-rect]");
+      this.logText = root.querySelector<HTMLElement>("[data-log-text]");
+      this.refetchBtn = root.querySelector<HTMLButtonElement>('[data-action="refetch"]');
+      this.invalidateBtn = root.querySelector<HTMLButtonElement>('[data-action="invalidate"]');
+      root.querySelectorAll<SVGCircleElement>("[data-flight]").forEach((circle) => {
+        const route = circle.dataset.flight ?? "";
+        this.circles.set(route, circle);
+        this.flights.set(route, false);
+      });
+      this.refetchBtn?.addEventListener("click", () => this.refetch());
+      this.invalidateBtn?.addEventListener("click", () => this.invalidate());
+      document.addEventListener("visibilitychange", () => this.syncVisibility());
+      this.syncVisibility();
+    }
+
+    private isOn(route: string): boolean {
+      return this.flights.get(route) === true;
+    }
+
+    private setActive(rect: SVGRectElement | null, active: boolean): void {
+      rect?.classList.toggle("stroke-primary/70", active);
+      rect?.classList.toggle("stroke-border", !active);
+    }
+
+    private renderNetwork(): void {
+      this.setActive(this.networkRect, this.isOn("reqNet") || this.isOn("serveNet") || this.isOn("clientNet"));
+    }
+
+    private renderCache(): void {
+      this.setActive(this.cacheRect, this.isOn("reqCache") || this.isOn("serveCache") || this.cache === "fresh");
+      if (this.cache === "stale") {
+        this.cacheRect?.setAttribute("stroke-dasharray", "4 3");
+      } else {
+        this.cacheRect?.removeAttribute("stroke-dasharray");
+      }
+    }
+
+    private setCacheState(state: CacheState): void {
+      this.cache = state;
+      if (this.cacheSub) this.cacheSub.textContent = state === "fresh" ? "FRESH" : "STALE";
+      this.renderCache();
+    }
+
+    private setFlight(route: string, on: boolean): void {
+      this.flights.set(route, on);
+      const circle = this.circles.get(route);
+      circle?.classList.toggle("opacity-100", on);
+      circle?.classList.toggle("opacity-0", !on);
+      this.renderNetwork();
+      this.renderCache();
+    }
+
+    private firePulse(route: string): void {
+      const circle = this.circles.get(route);
+      if (this.reduced || !circle) return;
+      this.setFlight(route, true);
+      circle.querySelector<SVGAnimationElement>("animateMotion")?.beginElement();
+      this.later(Number(circle.dataset.dur), () => this.setFlight(route, false));
+    }
+
+    private later(ms: number, fn: () => void): void {
+      const id = window.setTimeout(() => {
+        this.timeouts.delete(id);
+        fn();
+      }, ms);
+      this.timeouts.add(id);
+    }
+
+    private pushLog(text: string): void {
+      if (this.logText) this.logText.textContent = text;
+    }
+
+    private setBusyState(on: boolean): void {
+      this.liveDot?.classList.toggle("animate-pulse", on);
+      this.setActive(this.clientRect, on);
+      if (this.refetchBtn) this.refetchBtn.disabled = on;
+      if (this.invalidateBtn) this.invalidateBtn.disabled = on;
+    }
+
+    private finishRun(): void {
+      this.busy = false;
+      this.setBusyState(false);
+    }
+
+    private run(steps: Step[]): void {
+      if (this.busy) return;
+      this.busy = true;
+      this.setBusyState(true);
+      let total = 0;
+      for (const step of steps) {
+        total = Math.max(total, step.at);
+        this.later(this.reduced ? 0 : step.at, step.go);
+      }
+      this.later(this.reduced ? 50 : total + 300, () => this.finishRun());
+    }
+
+    private refetch(): void {
+      this.run([
+        { at: 0, go: () => { this.pushLog('→ refetch("users") · forced'); this.firePulse("reqNet"); } },
+        { at: 1000, go: () => { this.firePulse("serveNet"); this.pushLog("← 200 OK · 142ms"); } },
+        { at: 2000, go: () => { this.setCacheState("fresh"); this.pushLog("cache updated · observers notified"); } },
+      ]);
+    }
+
+    private invalidate(): void {
+      this.run([
+        { at: 0, go: () => { this.pushLog('→ invalidate_queries(Exact("users"))'); this.firePulse("reqCache"); } },
+        { at: 1000, go: () => { this.setCacheState("stale"); this.pushLog("entry marked stale"); } },
+        { at: 1600, go: () => { this.pushLog("refetching in background…"); this.firePulse("clientNet"); } },
+        { at: 2200, go: () => this.firePulse("serveNet") },
+        { at: 3200, go: () => { this.setCacheState("fresh"); this.pushLog("← 200 OK · 89ms · fresh again"); } },
+      ]);
+    }
+
+    private autoRevalidate(): void {
+      this.run([
+        { at: 0, go: () => { this.setCacheState("stale"); this.pushLog("ttl elapsed → stale"); } },
+        { at: 400, go: () => { this.firePulse("serveCache"); this.pushLog("serving cached data · 0ms"); } },
+        { at: 1500, go: () => { this.firePulse("clientNet"); this.pushLog("revalidating in background…"); } },
+        { at: 2100, go: () => this.firePulse("serveNet") },
+        { at: 3100, go: () => { this.setCacheState("fresh"); this.pushLog("revalidated · cache fresh"); } },
+      ]);
+    }
+
+    private syncVisibility(): void {
+      if (document.hidden) {
+        this.stop();
+        return;
+      }
+      if (!this.reduced && this.interval === undefined) {
+        this.interval = window.setInterval(() => this.autoRevalidate(), REVALIDATE_EVERY_MS);
+      }
+    }
+
+    private stop(): void {
+      window.clearInterval(this.interval);
+      this.interval = undefined;
+      this.timeouts.forEach((id) => window.clearTimeout(id));
+      this.timeouts.clear();
+      for (const route of this.flights.keys()) this.setFlight(route, false);
+      this.finishRun();
+    }
+  }
+
+  document.querySelectorAll<HTMLElement>("[data-schematic]").forEach((root) => new QuerySchematic(root));
+</script>

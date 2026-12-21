@@ -1,0 +1,121 @@
+---
+import { RefreshCw, Ban } from "@lucide/astro";
+import Section from "#brand/blocks/site/section.astro";
+import Button from "#brand/starwind/button/Button.astro";
+import Card from "#brand/starwind/card/Card.astro";
+import Tag from "#brand/components/tag.astro";
+import { fmtUptime, fracOf, INITIAL_ENTRIES, INITIAL_LOGS, logClass, statusText } from "./cache-deck.ts";
+
+const rows = INITIAL_ENTRIES.map((entry) => ({
+  entry,
+  frac: fracOf(entry, 0),
+  status: statusText(entry, 0),
+}));
+---
+
+<Section
+  title="QueryClient, live"
+  lede="Entries age, go stale, revalidate, and log each transition. Use the row controls to force the lifecycle."
+  layout="stack"
+  pad="section"
+  class="border-t border-border"
+>
+  <div data-cache-deck>
+    <Card class="gap-0 py-0">
+      <div class="flex items-center gap-4 border-b border-border px-4 py-3">
+        <span class="font-mono text-xs text-muted-foreground">cache://QueryClient · live</span>
+        <Tag tone="brand" variant="outline" marker class="ms-auto">
+          <span data-uptime>{fmtUptime(0)}</span>
+        </Tag>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
+        <div class="flex flex-col border-b border-border lg:border-b-0 lg:border-e">
+          <div>
+            {
+              rows.map(({ entry, frac, status }) => (
+                <div
+                  class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 transition-colors last:border-b-0 hover:bg-muted/30"
+                  data-entry={entry.key}
+                >
+                  <span class="w-32 min-w-0 truncate font-mono text-sm text-foreground">{entry.key}</span>
+                  <span class="flex w-24 items-center">
+                    <span data-chip="fresh" hidden={entry.state !== "fresh"}>
+                      <Tag tone="brand" variant="outline">FRESH</Tag>
+                    </span>
+                    <span data-chip="stale" hidden={entry.state !== "stale"}>
+                      <Tag variant="outline">STALE</Tag>
+                    </span>
+                    <span data-chip="revalidating" hidden={entry.state !== "revalidating"}>
+                      <Tag tone="brand" variant="outline" class="motion-safe:animate-pulse">REVALIDATE</Tag>
+                    </span>
+                  </span>
+                  <span class="flex min-w-32 flex-1 items-center gap-3">
+                    <span class="block h-1 flex-1 bg-border" aria-hidden="true" data-meter>
+                      <span
+                        class="block h-full bg-primary transition-[width] duration-150 ease-linear"
+                        data-bar
+                        style={`width:${frac * 100}%`}
+                      ></span>
+                    </span>
+                    <span class="w-24 text-end font-mono text-xs text-muted-foreground" data-status>{status}</span>
+                  </span>
+                  <span class="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      data-action="refetch"
+                      data-key={entry.key}
+                      aria-label={`Refetch ${entry.key}`}
+                      title="refetch()"
+                    >
+                      <RefreshCw size={14} aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      data-action="invalidate"
+                      data-key={entry.key}
+                      aria-label={`Invalidate ${entry.key}`}
+                      title="invalidate()"
+                    >
+                      <Ban size={14} aria-hidden="true" />
+                    </Button>
+                  </span>
+                </div>
+              ))
+            }
+          </div>
+          <div class="flex flex-wrap gap-x-6 gap-y-1 px-4 py-3 font-mono text-xs text-muted-foreground">
+            <span>entries <span class="text-foreground" data-count-entries>3</span></span>
+            <span>in-flight <span class="text-foreground" data-count-inflight>0</span></span>
+            <span>fetches <span class="text-foreground" data-count-fetches>3</span></span>
+            <span>policy <span class="text-brand-ink">StaleWhileRevalidate</span></span>
+          </div>
+        </div>
+
+        <div class="flex min-h-32 flex-col">
+          <p class="border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground">event log</p>
+          <ul role="log" aria-live="off" class="flex flex-1 flex-col gap-2 overflow-hidden px-4 py-3" data-logs>
+            {
+              INITIAL_LOGS.map((line) => (
+                <li class={`animate-in fade-in truncate font-mono text-xs ${logClass(line.kind)}`} data-log-id={line.id}>
+                  <span class="text-muted-foreground">{fmtUptime(line.at)} </span>
+                  {line.text}
+                </li>
+              ))
+            }
+          </ul>
+        </div>
+      </div>
+    </Card>
+  </div>
+</Section>
+
+<script>
+  import { mountCacheDeck } from "./cache-deck.ts";
+
+  document.querySelectorAll<HTMLElement>("[data-cache-deck]").forEach((root) => mountCacheDeck(root));
+</script>

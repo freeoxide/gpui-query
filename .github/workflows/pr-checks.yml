@@ -4,14 +4,13 @@ on:
   pull_request:
     paths:
       - "web/**"
-      - "shared/**"
-      - ".github/workflows/pr-checks.yml"
-      # Sibling web workflows: without these, a PR touching only deploy.yml
-      # or web-preview.yml would get zero checks. The dry-run below exercises
-      # the same bun build those workflows run, so their build-affecting
-      # changes (toolchain versions, build env) still get PR-time signal.
+      # why: deploy.yml and web-preview.yml run the same web build, so their changes need checks too.
       - ".github/workflows/deploy.yml"
       - ".github/workflows/web-preview.yml"
+      - ".github/workflows/pr-checks.yml"
+
+permissions:
+  contents: read
 
 concurrency:
   group: pr-checks-${{ github.ref }}
@@ -28,15 +27,32 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: oven-sh/setup-bun@v2
-
-      - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          bun-version: 1.5.0
 
       - name: Install web dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build dry-run
+      - name: Lint
+        run: bun run lint
+
+      - name: Format check
+        run: bun run fmt:check
+
+      - name: Build
         run: bun run build
-        env:
-          CLOUDFLARE_INCLUDE_PROCESS_ENV: "true"
+
+      - name: Brand check
+        run: bun run brand:check
+
+      - name: i18n check
+        run: bun run i18n:check
+
+      - name: Doctor
+        run: bun run doctor
+
+      - name: Type check
+        run: bun run check-types
+
+      - name: Test
+        run: bun run test

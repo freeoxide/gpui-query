@@ -1,0 +1,145 @@
+---
+import CodeLines from "#brand/components/code-lines.astro";
+import Button from "#brand/starwind/button/Button.astro";
+import Section from "#brand/blocks/site/section.astro";
+
+const code = [
+  "let (users, _sub) = use_query(",
+  '    QueryOptions::new("users")',
+  "        .cache_policy(CachePolicy::StaleWhileRevalidate {",
+  "            ttl_ms: 60_000,",
+  "            stale_ms: 300_000,",
+  "        })",
+  "        .retry_policy(RetryPolicy::new(3)",
+  "            .with_exponential_backoff()),",
+  "    |signal| async move {",
+  "        fetch_users(&signal).await",
+  "    },",
+  "    cx,",
+  ");",
+].join("\n");
+
+const callouts = [
+  {
+    mark: "A",
+    lines: [1],
+    title: "the key",
+    desc: 'Cache address and dedup identity. Every use_query("users") anywhere in the app shares this one entry and its in-flight request.',
+  },
+  {
+    mark: "B",
+    lines: [2, 3, 4, 5],
+    title: "the policy",
+    desc: "Past ttl_ms, cached data is served while a background refetch runs, for up to stale_ms.",
+  },
+  {
+    mark: "C",
+    lines: [6, 7],
+    title: "the retry",
+    desc: "Three attempts with exponential backoff, capped. A cancelled query stops retrying immediately.",
+  },
+  {
+    mark: "D",
+    lines: [8, 9, 10],
+    title: "the fetcher",
+    desc: "Runs on the background executor. The QuerySignal makes cancellation cooperative: drop the view, and the work stops.",
+  },
+  {
+    mark: "E",
+    lines: [11],
+    title: "the context",
+    desc: "Results land back on the main thread as an Entity + Subscription your view reads in render.",
+  },
+];
+---
+
+<Section pad="section" title="Every line, accounted for" lede="Anatomy of a query. Hover a callout.">
+  <div class="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]" data-annotated-figure>
+    <div class="min-w-0 overflow-hidden rounded-card border border-border bg-card">
+      <div class="flex items-center justify-between gap-4 border-b border-border px-4 py-2">
+        <span class="truncate font-mono text-xs text-muted-foreground">src/views/users.rs</span>
+        <span class="inline-flex h-5 items-center rounded-chip border border-border px-2 font-mono text-xs text-muted-foreground">rust</span>
+      </div>
+      <CodeLines code={code} lang="rust" />
+    </div>
+
+    <ul class="flex flex-col gap-2">
+      {
+        callouts.map((c) => (
+          <li>
+            <Button
+              variant="outline"
+              data-mark={c.mark}
+              data-lines={c.lines.join(" ")}
+              class="h-auto w-full flex-col items-stretch justify-start p-4 text-start font-normal whitespace-normal transition-colors motion-reduce:transition-none"
+            >
+              <span class="flex items-center gap-3">
+                <span
+                  data-badge
+                  class="flex size-5 shrink-0 items-center justify-center rounded-chip border border-border font-mono text-xs text-muted-foreground"
+                >
+                  {c.mark}
+                </span>
+                <span class="font-mono text-sm text-foreground">{c.title}</span>
+              </span>
+              <span class="mt-2 block text-sm text-muted-foreground">{c.desc}</span>
+            </Button>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</Section>
+
+<script>
+  const parseLines = (raw: string | undefined): number[] =>
+    (raw ?? "").split(" ").map((n) => Number.parseInt(n, 10));
+
+  const paintRow = (row: HTMLElement, active: boolean): void => {
+    row.classList.toggle("bg-primary/10", active);
+  };
+
+  const paintCallout = (btn: HTMLElement, active: boolean): void => {
+    btn.classList.toggle("border-primary", active);
+    btn.classList.toggle("bg-primary/7", active);
+    btn.classList.toggle("border-border", !active);
+    const badge = btn.querySelector<HTMLElement>("[data-badge]");
+    if (!badge) return;
+    badge.classList.toggle("bg-primary", active);
+    badge.classList.toggle("border-primary", active);
+    badge.classList.toggle("text-primary-foreground", active);
+    badge.classList.toggle("text-muted-foreground", !active);
+  };
+
+  const initFigure = (figure: HTMLElement): void => {
+    const rows = Array.from(figure.querySelectorAll<HTMLElement>('[data-slot="code-lines"] > div'));
+    const callouts = Array.from(figure.querySelectorAll<HTMLElement>("[data-mark]"));
+    const markByLine = new Map<number, string>();
+    for (const btn of callouts) {
+      const mark = btn.dataset.mark ?? "";
+      for (const line of parseLines(btn.dataset.lines)) markByLine.set(line - 1, mark);
+    }
+
+    const setActive = (mark: string | null): void => {
+      rows.forEach((row, i) => paintRow(row, mark !== null && markByLine.get(i) === mark));
+      callouts.forEach((btn) => paintCallout(btn, mark !== null && btn.dataset.mark === mark));
+    };
+
+    rows.forEach((row, i) => {
+      const mark = markByLine.get(i);
+      if (mark === undefined) return;
+      row.addEventListener("mouseenter", () => setActive(mark));
+      row.addEventListener("mouseleave", () => setActive(null));
+    });
+
+    callouts.forEach((btn) => {
+      const mark = btn.dataset.mark ?? null;
+      btn.addEventListener("mouseenter", () => setActive(mark));
+      btn.addEventListener("mouseleave", () => setActive(null));
+      btn.addEventListener("focus", () => setActive(mark));
+      btn.addEventListener("blur", () => setActive(null));
+    });
+  };
+
+  document.querySelectorAll<HTMLElement>("[data-annotated-figure]").forEach(initFigure);
+</script>

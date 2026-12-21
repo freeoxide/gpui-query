@@ -34,7 +34,5 @@ mutants.out/
 # Local Playwright/MCP artifacts
 .playwright-mcp/
 
-.wrangler/cache
-
 .astro
 .zcode/

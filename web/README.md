@@ -1,45 +1,26 @@
 # gpui-query website
 
-Marketing site, blog, and Starlight documentation for
-[gpui-query](https://github.com/freeoxide/gpui-query), built with
-[Astro](https://astro.build) + [Starlight](https://starlight.astro.build).
-Static output deployed to Cloudflare Pages.
-
-## Stack
-
-- **Astro 7** (static output) — marketing/blog/legal pages in `src/pages/**`,
-  Starlight docs in `src/content/docs/docs/**` served at `/docs/**`.
-- **Starlight** — documentation.
-- **React islands** — interactive pieces (navbar, theme toggle, search, landing)
-  hydrated via `client:*` directives.
-- **Tailwind CSS v4** + shared design tokens in `../shared/tokens.css`.
-- **Pagefind** — combined site search (post-build index of marketing + docs).
+Marketing site, blog, and docs for [gpui-query](https://github.com/freeoxide/gpui-query). Built with [Astro](https://astro.build) 7 and the `@hmziqrs/brand-*` 0.3.2 kit, deployed as a static-assets Cloudflare Worker.
 
 ## Commands
 
 ```bash
-bun install          # install deps
-bun run dev          # astro dev server on :3000
-bun run build        # og images → astro build → pagefind → llms.txt/.md alts
-bun run preview      # preview the built site
-bun run deploy       # build + deploy dist/client to Cloudflare Pages
+bun install        # install dependencies
+bun run dev        # dev server on http://localhost:3000
+bun run build      # static build to dist/ (Pagefind index included)
+bun run preview    # serve the built site
 ```
 
-## Structure
+Checks: `bun run lint`, `fmt:check`, `brand:check`, `i18n:check`, `doctor`, `check-types`, `test`.
 
-- `src/pages/**` — Astro routes (`index`, `blog`, `blog/[slug]`, `faq`,
-  `changelog`, `privacy`, `terms`, `404`).
-- `src/content/docs/docs/**` — Starlight documentation (served at `/docs/**`).
-- `src/content/blog/**` — blog posts (MDX).
-- `src/layouts/BaseLayout.astro` — app shell (metadata, theme, navbar/footer,
-  analytics).
-- `src/styles/starlight.css` — Starlight theme mapped onto shared tokens.
-- `src/components/**` — React islands + UI components.
-- `scripts/**` — build-time generators (OG images, llms.txt, .md alternatives).
+## Deploy
 
-## URLs
+```bash
+bun run deploy          # build, then cf deploy ./dist
+bun run deploy:preview  # build, then cf previews deploy ./dist
+bun run deploy:dry      # build, then cf deploy ./dist --dry-run
+```
 
-Canonical URLs have no trailing slash (e.g. `/blog`, `/docs/api/queries`).
-`build.format: "directory"` with `trailingSlash: "ignore"` serves both `/docs`
-and `/docs/` without redirects; the `Head.astro` override normalizes
-canonical/OG URLs.
+Set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The `cf` binary needs Node 22.23 or newer.
+
+See [AGENTS.md](./AGENTS.md) for the layout, content rules, and brand kit notes.
