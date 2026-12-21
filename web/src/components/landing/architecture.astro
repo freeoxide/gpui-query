@@ -28,11 +28,7 @@ const layers = [
 ];
 ---
 
-<Section
-  pad="section"
-  title="Three layers, one direction"
-  lede="Each layer has a single responsibility. Data flows down, results flow back up."
->
+<Section pad="section" layout="stack" title="Three layers, one direction">
   <div class="mx-auto flex w-full max-w-2xl flex-col">
     {
       layers.map(({ icon: Icon, ...layer }, i) => (
