@@ -73,7 +73,7 @@ CHANGELOG-driven. The `CHANGELOG.md` version heading is the source of truth; CI 
 Manual escape hatches: `just publish <tag>` (Publish Crate Manual), `just deploy` (Deploy Website).
 ## Docs site
 
-`web/` is Astro 7 with `@hmziqrs/brand-*` 0.3.3, bun-managed. It deploys as the `gpui-query` Cloudflare Worker (static assets) through the `cf` CLI, from `web/dist`. Docs are Markdown in `web/src/content/docs/`, served at `/docs/**`; site root is the marketing page.
+`web/` is Astro 7 with `@hmziqrs/brand-*` 0.5.3, bun-managed. It deploys as the `gpui-query` Cloudflare Worker (static assets) through the `cf` CLI, from `web/dist`. Docs are Markdown in `web/src/content/docs/`, served at `/docs/**`; site root is the marketing page.
 
 - `llms.txt` and `llms-full.txt` are Astro endpoints in `web/src/pages/`, fed by `web/src/lib/site-index.ts`. Do NOT hand-edit anything under `web/dist/**`.
 - Per-page `.md` and `.txt` alternates (one per public page: append the extension to any URL, e.g. `/docs/guides/caching.md`; root → `/index.{md,txt}`, docs index → `/docs.{md,txt}`) come from the `[...slug].md.ts` and `[...slug].txt.ts` endpoints, and each HTML page advertises them via `<link rel="alternate">`. They run ~80-90% smaller than the HTML.

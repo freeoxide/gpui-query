@@ -22,6 +22,7 @@ Run from `web/` with Bun.
 
 - `src/pages/**`: routes, plus the llms, sitemap, and feed endpoints, `robots.txt`, `/og/**.png`, and the `.md`/`.txt` twins.
 - `src/lib/site-index.ts`: source for those endpoints. `faq.ts`, `legal.ts`, `page-meta.ts`: shared copy.
+- `src/components/home/**`: the landing page. `src/lib/crate-defaults.ts` reads its numbers from the crate source and `src/lib/snippets.ts` takes its code samples from the docs. The build fails when either no longer matches.
 - `src/content/docs/**/*.md`: docs. Frontmatter: `title`, `lede`, `group`, `order`.
 - `src/content/blog/*.md`: blog posts.
 - `src/site.ts`: identity, nav, footer.
