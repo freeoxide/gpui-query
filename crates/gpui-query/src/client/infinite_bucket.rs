@@ -17,9 +17,9 @@ pub struct InfiniteQueryBucket<T, E> {
 }
 
 impl<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> InfiniteQueryBucket<T, E> {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn with_retention(retain_unused: bool) -> Self {
         Self {
-            entries: ResourceBucket::new(),
+            entries: ResourceBucket::with_retention(retain_unused),
         }
     }
 
@@ -42,6 +42,15 @@ impl<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> Infinit
         self.entries.sequencer_mut(key)
     }
 
+    #[cfg(feature = "hook")]
+    pub(crate) fn track_fetch(
+        &mut self,
+        key: &QueryKey,
+        request_id: crate::core::RequestId,
+    ) -> std::sync::Arc<()> {
+        self.entries.track_fetch(key, request_id)
+    }
+
     pub(crate) fn all_entities(&self) -> Vec<Entity<InfiniteQueryResource<T, E>>> {
         self.entries.all_entities()
     }
@@ -60,6 +69,10 @@ impl<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> ErasedB
 
     fn gc(&mut self, now_ms: u64, gc_time_ms: u64, cx: &App) {
         self.entries.gc(now_ms, gc_time_ms, cx);
+    }
+
+    fn retains_any(&self) -> bool {
+        self.entries.retains_any()
     }
 
     fn count(&self) -> usize {

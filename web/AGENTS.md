@@ -25,7 +25,8 @@ Run from `web/` with Bun.
 - `src/content/docs/**/*.md`: docs. Frontmatter: `title`, `lede`, `group`, `order`.
 - `src/content/blog/*.md`: blog posts.
 - `src/site.ts`: identity, nav, footer.
-- `icons/`, `public/logo.svg`, `public/logo.png`: generated from `brand/` by `bun brand/generate.mjs` at the repo root. Do not edit by hand.
+- `icons/`: the "Gq" favicon and app icon set, wired up in `src/site.ts`.
+- `public/logo.svg`, `public/logo.png`: generated from `brand/` by `bun brand/generate.mjs` at the repo root. Do not edit by hand.
 
 ## Conventions
 

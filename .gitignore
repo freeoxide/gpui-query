@@ -6,8 +6,6 @@ Cargo.lock
 # Node
 node_modules/
 dist/
-.output/
-.tanstack/
 
 # OS
 .DS_Store

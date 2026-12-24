@@ -161,9 +161,12 @@ fn test_gc_evicts_idle_resources_with_no_snapshot(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let _entity = client.resource::<String, QueryError>("idle_key", cx);
+            drop(client.resource::<String, QueryError>("idle_key", cx));
             assert_eq!(client.all_queries::<String, QueryError>().len(), 1);
-
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
             let now = crate::client::current_time_ms();
             client.gc_with_time(now + 1_500, cx);
 
@@ -244,16 +247,20 @@ fn test_gc_preserves_completed_entry(cx: &mut TestAppContext) {
 #[gpui::test]
 fn test_gc_evicts_failure_resources_after_gc_time(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
+    let key = QueryKey::from("fail_key");
+    let failed_at = crate::client::current_time_ms() + 10_000;
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let key = QueryKey::from("fail_key");
-
             let entity = client.resource::<String, QueryError>(key.clone(), cx);
             entity.update(cx, |r, _| {
-                r.apply_failure(QueryError::response("broken"), 1_000)
+                r.apply_failure(QueryError::response("broken"), failed_at)
             });
-
-            client.gc_with_time(2_500, cx);
+            drop(entity);
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.gc_with_time(failed_at + 1_500, cx);
 
             assert!(
                 client.query::<String, QueryError>(&key).is_none(),
@@ -266,16 +273,20 @@ fn test_gc_evicts_failure_resources_after_gc_time(cx: &mut TestAppContext) {
 #[gpui::test]
 fn test_gc_preserves_failure_resources_before_gc_time(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
+    let key = QueryKey::from("fail_key_early");
+    let failed_at = crate::client::current_time_ms() + 10_000;
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let key = QueryKey::from("fail_key_early");
-
             let entity = client.resource::<String, QueryError>(key.clone(), cx);
             entity.update(cx, |r, _| {
-                r.apply_failure(QueryError::response("broken"), 2_000)
+                r.apply_failure(QueryError::response("broken"), failed_at)
             });
-
-            client.gc_with_time(2_500, cx);
+            drop(entity);
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.gc_with_time(failed_at + 500, cx);
 
             let entity = client
                 .query::<String, QueryError>(&key)
@@ -329,14 +340,16 @@ fn test_gc_preserves_loading_resources_regardless_of_age(cx: &mut TestAppContext
 #[gpui::test]
 fn test_gc_evicts_success_resources_after_success_threshold(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
+    let key = QueryKey::from("success_old");
+    let completed_at = crate::client::current_time_ms() + 10_000;
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let key = QueryKey::from("success_old");
-
-            let entity = client.resource::<String, QueryError>(key.clone(), cx);
-            entity.update(cx, |r, _| r.apply_success("data".to_string(), 1_000));
-
-            client.gc_with_time(3_500, cx);
+            create_success_at_time(client, cx, "success_old", "data", completed_at);
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.gc_with_time(completed_at + 2_500, cx);
 
             assert!(
                 client.query::<String, QueryError>(&key).is_none(),
@@ -349,14 +362,16 @@ fn test_gc_evicts_success_resources_after_success_threshold(cx: &mut TestAppCont
 #[gpui::test]
 fn test_gc_preserves_success_resources_within_success_threshold(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
+    let key = QueryKey::from("success_fresh");
+    let completed_at = crate::client::current_time_ms() + 10_000;
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let key = QueryKey::from("success_fresh");
-
-            let entity = client.resource::<String, QueryError>(key.clone(), cx);
-            entity.update(cx, |r, _| r.apply_success("data".to_string(), 2_000));
-
-            client.gc_with_time(3_500, cx);
+            create_success_at_time(client, cx, "success_fresh", "data", completed_at);
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.gc_with_time(completed_at + 1_500, cx);
 
             let entity = client.query::<String, QueryError>(&key).expect(
                 "success resource should survive when age (1500ms) < success_threshold (2000ms)",
@@ -375,12 +390,15 @@ fn test_gc_across_multiple_type_buckets(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let _s = client.resource::<String, QueryError>("s", cx);
-            let _n = client.resource::<u32, QueryError>("n", cx);
+            drop(client.resource::<String, QueryError>("s", cx));
+            drop(client.resource::<u32, QueryError>("n", cx));
 
             assert_eq!(client.all_queries::<String, QueryError>().len(), 1);
             assert_eq!(client.all_queries::<u32, QueryError>().len(), 1);
-
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
             let now = crate::client::current_time_ms();
             client.gc_with_time(now + 3_000, cx);
 
@@ -399,19 +417,22 @@ fn test_gc_across_multiple_type_buckets(cx: &mut TestAppContext) {
 #[gpui::test]
 fn test_gc_mixed_states_precise_eviction(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
+    let base = crate::client::current_time_ms() + 10_000;
+    let prepared = cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            create_success_at_time(client, cx, "success_fresh", "data", base + 1_000);
+            create_success_at_time(client, cx, "success_old", "data", base);
+
+            client
+                .prepare_fetch_query::<String, QueryError>("loading", cx)
+                .expect("should start")
+        })
+    });
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let prepared = client
-                .prepare_fetch_query::<String, QueryError>("loading", cx)
-                .expect("should start");
-
-            create_success_at_time(client, cx, "success_fresh", "data", 1_000);
-
-            create_success_at_time(client, cx, "success_old", "data", 0);
-
             assert_eq!(client.all_queries::<String, QueryError>().len(), 3);
 
-            client.gc_with_time(2_500, cx);
+            client.gc_with_time(base + 2_500, cx);
 
             let remaining = client.all_queries::<String, QueryError>();
             assert_eq!(
@@ -443,12 +464,19 @@ fn test_gc_mixed_states_precise_eviction(cx: &mut TestAppContext) {
 #[gpui::test]
 fn test_gc_boundary_success_threshold_exact(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
+    let key = QueryKey::from("boundary");
+    let completed_at = crate::client::current_time_ms() + 10_000;
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let key = QueryKey::from("boundary");
-            create_success_at_time(client, cx, "boundary", "data", 1_000);
+            create_success_at_time(client, cx, "boundary", "data", completed_at);
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.gc_with_time(completed_at + 1_999, cx);
+            assert!(client.query::<String, QueryError>(&key).is_some());
 
-            client.gc_with_time(3_000, cx);
+            client.gc_with_time(completed_at + 2_000, cx);
             assert!(
                 client.query::<String, QueryError>(&key).is_none(),
                 "age=2000ms == success_threshold=2000ms => must be evicted (>= boundary)"

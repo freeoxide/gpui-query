@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize};
 
-/// Forward compatibility only; network detection is not implemented yet.
+#[deprecated(
+    since = "0.4.0",
+    note = "nothing reads it; network detection is not implemented"
+)]
+#[allow(deprecated)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NetworkMode {
     #[default]
@@ -9,6 +13,7 @@ pub enum NetworkMode {
     OfflineFirst,
 }
 
+#[allow(deprecated)]
 impl NetworkMode {
     pub fn label(self) -> &'static str {
         match self {
@@ -20,6 +25,7 @@ impl NetworkMode {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::*;
 

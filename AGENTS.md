@@ -9,12 +9,11 @@ Workspace (`resolver = "3"`, edition 2024) with three published members:
 - `crates/gpui-query`: main crate (v0.3.1), four gated layers (see Feature matrix).
 - `crates/gpui-query-http`: satellite (v0.1.0), RFC 9111 `Cache-Control` → `CachePolicy`, URL-keyed `HttpCache<B>` over a pluggable `HttpBackend`. GPUI-free.
 - `crates/gpui-query-persist`: satellite (v0.1.0), reference atomic disk `FilePersister` (JSON/bincode) implementing the main crate's async `Persister`.
-- `crates/gpui-query-legacy`: DEPRECATED and EXCLUDED from the workspace (`exclude = [...]`). Frozen artifact; publish only via its own workflow.
 
 `gpui-query` layers, each behind a Cargo feature flag:
 
 - `core`: serde-only state machine (`QueryResource`, `MutationResource`, `CachePolicy`, `RetryPolicy`, `QueryKey`). Zero GPUI.
-- `client`: `QueryClient` GPUI `Global` (type-partitioned `QueryBucket<T,E>`, GC, invalidation, observers).
+- `client`: `QueryClient` GPUI `Global` (type-partitioned `QueryBucket<T,E>`, GC and retention of unused queries, invalidation, observers).
 - `hook`: `use_query` / `use_mutation` / `use_infinite_query`, returning `(Entity, Subscription)`.
 - `persist`: async `Persister` trait, `persist_with` debounced driver, `hydrate()`, serializer registries.
 
@@ -40,7 +39,7 @@ Web (Astro 7, bun-managed); run from `web/`:
 - `just web-preview` / `bun run preview`.
 - `just deploy`: triggers the Deploy Website workflow.
 - Web gates, from `web/`: `bun run lint`, `fmt:check`, `build`, `brand:check`, `i18n:check`, `doctor`, `check-types`, `test`.
-- Website UI and migration work: `brand-ui` and `brand-migrate` skills (copies in `.agents/skills/` and `.claude/skills/`).
+- Website UI and migration work: `brand-ui` and `brand-migrate` skills (in `.agents/skills/`; `.claude/skills` is a symlink to it).
 
 ## Feature matrix
 
@@ -71,8 +70,7 @@ CHANGELOG-driven. The `CHANGELOG.md` version heading is the source of truth; CI 
 2. `just release x.y.z`: verifies the heading, commits `chore: release vX`, pushes master.
 3. The push triggers `Changelog Release`: tag, GitHub Release, `cargo publish`, and web deploy.
 
-Manual escape hatches: `just publish <tag>` (Publish Crate Manual), `just deploy` (Deploy Website). The legacy crate has its own `Publish Legacy Crate (Manual)` workflow.
-
+Manual escape hatches: `just publish <tag>` (Publish Crate Manual), `just deploy` (Deploy Website).
 ## Docs site
 
 `web/` is Astro 7 with `@hmziqrs/brand-*` 0.3.3, bun-managed. It deploys as the `gpui-query` Cloudflare Worker (static assets) through the `cf` CLI, from `web/dist`. Docs are Markdown in `web/src/content/docs/`, served at `/docs/**`; site root is the marketing page.
@@ -113,5 +111,5 @@ Binding on every change; violations are review-blocking.
 
 - `Cargo.lock` is NOT committed (library convention; `.gitignore` line 4). Do not `git add` it.
 - macOS builds of the `client`/`hook`/`persist` layers fail without the Metal Toolchain. Run `xcodebuild -downloadComponent MetalToolchain` once. Core-only builds need nothing extra.
-- `gpui-query-legacy` is excluded from the workspace: invisible to `cargo build --workspace`, but still published. Treat as frozen; edit it only via its own workflow.
+- `gpui-query-legacy` 0.1.4 is still on crates.io, but its source is no longer in the tree. A patch would start from the `v0.1.4` tag.
 - GPUI is pinned to `gpui = "0.3.0"` on crates.io, with `gpui_platform = "0.3.0"` supplying the platform entry point (`gpui_platform::application()`); 0.2.2's `Application::new()` and `C::Result` context returns are gone.

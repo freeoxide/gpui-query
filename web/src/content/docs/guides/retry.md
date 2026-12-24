@@ -100,7 +100,7 @@ This is the reason retry can be aggressive by default without thrashing the UI: 
 
 ## Cancellation during retry
 
-A retry in progress is cancelled if a newer request supersedes it (`LatestWins`) or the resource is reset/unmounted. After the retry delay the loop re-checks whether the request is still the current one; only then does it increment the retry counter and hand the next attempt a fresh signal, so a superseded fetch wastes no attempt. A superseded or reset retry surfaces nothing: the loop stops without writing a status or an error. `QueryStatus::Cancelled` and `QueryErrorKind::Cancelled` appear only when something calls `cancel()` explicitly. See [Error handling: Error states in QueryStatus](/docs/guides/error-handling/#error-states-in-querystatus).
+A retry in progress is cancelled if a newer request supersedes it (`LatestWins`) or the resource is reset. Closing the view does not cancel it: the loop carries on and its result is [cached](/docs/guides/caching/#garbage-collection), unless the query uses `NoCache` or the client's GC time is `0`. After the retry delay the loop re-checks whether the request is still the current one; only then does it increment the retry counter and hand the next attempt a fresh signal, so a superseded fetch wastes no attempt. A superseded or reset retry surfaces nothing: the loop stops without writing a status or an error. `QueryStatus::Cancelled` and `QueryErrorKind::Cancelled` appear only when something calls `cancel()` explicitly. See [Error handling: Error states in QueryStatus](/docs/guides/error-handling/#error-states-in-querystatus).
 
 ## When not to retry
 

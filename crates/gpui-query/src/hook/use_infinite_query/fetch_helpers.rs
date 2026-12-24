@@ -70,8 +70,8 @@ pub(super) fn spawn_page_fetch<T, E, C, F, Fut>(
 {
     let weak = entity.downgrade();
 
+    let key = entity.read_with(cx, |r, _| r.key().clone());
     let maybe_request_id = if cx.has_global::<QueryClient>() {
-        let key = entity.read_with(cx, |r, _| r.key().clone());
         cx.update_global::<QueryClient, _>(|client, _| {
             client.next_request_id_for_infinite_key::<T, E>(&key)
         })
@@ -94,8 +94,14 @@ pub(super) fn spawn_page_fetch<T, E, C, F, Fut>(
     });
 
     if let Some(request_id) = request_id {
+        let running = maybe_request_id.map(|_| {
+            cx.update_global::<QueryClient, _>(|client, _| {
+                client.track_infinite_fetch::<T, E>(&key, request_id)
+            })
+        });
         let retry_policy = entity.read_with(cx, |r, _| r.retry_policy().clone());
         let task: gpui::Task<()> = cx.spawn(async move |_this, cx| {
+            let _running = running;
             run_fetch_page_with_id(&weak, &fetcher, request_id, &retry_policy, cx, direction).await;
         });
         entity.update(cx, |r, _| r.set_current_task(task));

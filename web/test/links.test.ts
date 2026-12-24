@@ -26,7 +26,7 @@ const linksIn = (body: string) =>
   [...prose(body).matchAll(/\]\(([/#][^)\s]*)\)|^\[[^\]]+\]:\s*(\/\S+)/gm)].map((match) => match[1] ?? match[2] ?? "");
 
 test("content is present", () => {
-  expect(files.length).toBeGreaterThanOrEqual(23);
+  expect(files.length).toBeGreaterThanOrEqual(22);
 });
 
 test.each([...bodies.keys()])("internal links on %s resolve", (route) => {

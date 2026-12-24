@@ -5,10 +5,7 @@ group: Guides
 order: 13
 ---
 
-TanStack Query's `select` option transforms cached data into a derived shape. It re-runs only when the underlying data changes. gpui-query provides the same pattern through [`SelectTransform`] and the [`use_query_select`] hook. One cached query can feed several derived views without duplicating the cache entry.
-
-[`SelectTransform`]: /docs/advanced/api-reference/
-[`use_query_select`]: /docs/advanced/api-reference/
+TanStack Query's `select` option transforms cached data into a derived shape. It re-runs only when the underlying data changes. gpui-query provides the same pattern through `SelectTransform` and the `use_query_select` hook. One cached query can feed several derived views without duplicating the cache entry.
 
 ## Why `select` is a separate hook
 

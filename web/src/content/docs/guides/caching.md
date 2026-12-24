@@ -212,16 +212,20 @@ Restoring through `set_query_data` notifies observers and marks the persist snap
 
 ## Garbage collection
 
-Buckets hold only weak entity handles, so a query no component is observing has its resource freed by GPUI refcounting as soon as the last handle drops; garbage collection then prunes the leftover registry entries. The `gc` method on [QueryClient](/docs/api/query-client/) collects `Idle`, `Failure`, and `Cancelled` resources that have been idle longer than `gc_time_ms` (clamped to a 1 second floor), keeps `Success` resources for twice that or as long as a stale-while-revalidate policy can still serve them, and never collects a resource with a fetch in flight.
+[QueryClient](/docs/api/query-client/) keeps a query after the last view using it closes. Reopen the view and fresh data is reused without a fetch, while stale data shows during the refetch. Prefetched data and values written with `set_query_data` stay cached the same way with no view mounted, and a fetch that is still running when its view closes finishes into the cache.
 
-```rust
-let client = cx.global_mut::<QueryClient>();
-client.gc(cx);
-```
+How long an unused query stays depends on its state:
 
-If you already hold a timestamp, `client.gc_with_time(now_ms, cx)` skips the clock read.
+| State | Kept for |
+| --- | --- |
+| `Success` | Twice the GC time, or longer while a stale-while-revalidate policy can still serve it |
+| `Idle`, `Failure`, `Cancelled` | The GC time |
+| Loading | Twice the GC time while something is still running the fetch, otherwise until the next sweep |
+| Anything under `NoCache` | Not kept |
 
-The default GC time is 5 minutes (300,000 ms), and it is a client-wide setting: change it with `QueryClient::with_gc_time`. The `gc_time_ms` field on `QueryOptions`, written through the `.gc_time()` builder, is reserved and has no effect today.
+A query that is still in use is never collected. An infinite query is reused only while its pages are fresh; a stale or failed list starts again from the first page.
+
+The GC time is 5 minutes by default. It applies to the whole client, so set it before the client creates any query:
 
 ```rust
 cx.set_global(
@@ -229,6 +233,17 @@ cx.set_global(
         .with_gc_time(10 * 60 * 1_000),
 );
 ```
+
+Values below 1,000 ms count as 1,000 ms, except `0`, which turns retention off: a query is dropped with its last handle. The `gc_time_ms` field on `QueryOptions` and its `.gc_time()` builder are reserved and have no effect.
+
+Sweeps run on a timer while the cache holds unused queries, and during normal use of the client. To run one yourself, call `gc`, or `gc_with_time(now_ms, cx)` if you already hold a timestamp:
+
+```rust
+let client = cx.global_mut::<QueryClient>();
+client.gc(cx);
+```
+
+Each `(T, E)` type holds at most 10,000 queries. Past that, the oldest unused ones are evicted first.
 
 ## Server wins with `Fetched<T>`
 

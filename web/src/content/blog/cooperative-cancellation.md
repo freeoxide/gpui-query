@@ -45,7 +45,7 @@ Rust won't let you kill a future from the outside, and `gpui-query` doesn't own 
 The contract is short:
 
 - The client hands your fetcher a `QuerySignal` clone when a request starts.
-- When the request is superseded (a newer request, a component unmount, a manual cancel), the client calls `signal.cancel()`.
+- When the request is superseded (a newer request, a reset, a manual cancel), the client calls `signal.cancel()`.
 - Your fetcher checks `signal.is_cancelled()` periodically and returns early.
 
 ## Where to check the signal
@@ -79,6 +79,6 @@ Long-running scans and paginated fetches should also poll `is_cancelled()` at th
 
 ## Takeaways
 
-`QuerySignal` is an `Arc<AtomicBool>`: cheap to clone and lock-free to read. Check `is_cancelled()` at retry and chunk boundaries inside your fetcher. Component unmount and `LatestWins` both flow through the same signal, so the crate has one teardown story instead of three.
+`QuerySignal` is an `Arc<AtomicBool>`: cheap to clone and lock-free to read. Check `is_cancelled()` at retry and chunk boundaries inside your fetcher. Resets, manual cancels, and `LatestWins` all go through the same signal.
 
 If your fetcher never checks the signal, nothing breaks. It won't stop early. Treat the signal as a contract between your fetcher and the client: honor it, and abandoned queries cost you almost nothing.

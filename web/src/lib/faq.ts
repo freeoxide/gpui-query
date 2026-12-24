@@ -33,7 +33,7 @@ const topics: { topic: string; items: { question: string; answer: string }[] }[]
       {
         question: "What happens if my component unmounts during a fetch?",
         answer:
-          "gpui-query uses cooperative cancellation via QuerySignal (Arc<AtomicBool>). When a component unmounts, the signal is set and the query checks it between retry attempts.",
+          "The fetch keeps running and its result goes into the cache, so the data is there when the component opens again. With CachePolicy::NoCache or a GC time of 0, the query is dropped with its last component and the result is discarded. A mutation is aborted when its component drops it.",
       },
       {
         question: "What is QuerySignal and when do I check it?",

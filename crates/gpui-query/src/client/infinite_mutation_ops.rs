@@ -36,13 +36,15 @@ impl QueryClient {
         cx: &mut App,
     ) -> Entity<InfiniteQueryResource<T, E>> {
         self.maybe_opportunistic_gc(cx);
-        let type_id = TypeId::of::<(T, E)>();
+        self.ensure_gc_timer(cx);
+        let retain_unused = self.gc_time_ms > 0;
+        let fresh = || InfiniteQueryBucket::<T, E>::with_retention(retain_unused);
         let bucket = self
             .infinite_buckets
-            .entry(type_id)
-            .or_insert_with(|| Box::new(InfiniteQueryBucket::<T, E>::new()));
+            .entry(TypeId::of::<(T, E)>())
+            .or_insert_with(|| Box::new(fresh()));
 
-        let typed = Self::bucket_or_recreate(bucket, InfiniteQueryBucket::<T, E>::new);
+        let typed = Self::bucket_or_recreate(bucket, fresh);
         typed.get_or_create(key.into(), cache_policy, request_policy, cx)
     }
 
@@ -66,8 +68,27 @@ impl QueryClient {
     ) -> Option<crate::core::RequestId> {
         let type_id = TypeId::of::<(T, E)>();
         let bucket = self.infinite_buckets.get_mut(&type_id)?;
-        let typed = Self::bucket_or_recreate(bucket, InfiniteQueryBucket::<T, E>::new);
+        let retain_unused = self.gc_time_ms > 0;
+        let typed = Self::bucket_or_recreate(bucket, || {
+            InfiniteQueryBucket::<T, E>::with_retention(retain_unused)
+        });
         typed.sequencer_mut(key).map(|seq| seq.next_request())
+    }
+
+    #[cfg(feature = "hook")]
+    pub(crate) fn track_infinite_fetch<
+        T: Clone + Send + Sync + 'static,
+        E: Clone + Send + Sync + 'static,
+    >(
+        &mut self,
+        key: &QueryKey,
+        request_id: crate::core::RequestId,
+    ) -> std::sync::Arc<()> {
+        self.infinite_buckets
+            .get_mut(&TypeId::of::<(T, E)>())
+            .and_then(|b| b.as_any_mut().downcast_mut::<InfiniteQueryBucket<T, E>>())
+            .map(|b| b.track_fetch(key, request_id))
+            .unwrap_or_default()
     }
 
     pub fn all_infinite_queries<

@@ -24,6 +24,7 @@ pub use infinite_query::{FetchDirection, InfiniteQueryResource};
 pub use key::QueryKey;
 pub use key_filter::QueryKeyFilter;
 pub use mutation::{MutationResource, MutationStatus};
+#[allow(deprecated)]
 pub use network_mode::NetworkMode;
 pub use policy::{CachePolicy, QueryBeginResult, QueryFetchMode, RequestPolicy};
 pub use refetch::RefetchTrigger;

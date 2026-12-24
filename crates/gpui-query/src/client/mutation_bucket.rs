@@ -11,8 +11,8 @@ use super::ErasedMutationBucket;
 use super::bucket::types::{DEFAULT_MAX_ENTRIES, MIN_GC_TIME_MS, SUCCESS_GC_MULTIPLIER};
 use super::devtools::MutationDiagnostic;
 
-/// Mirrors refreshed wherever the bucket already reads the entity, so
-/// eviction scans cheap fields and confirms its winner with one entity read.
+/// `updated_at` is the last registration; the mirrors are refreshed wherever
+/// the bucket already reads the entity.
 struct MutationEntry<V, T, E> {
     entity: WeakEntity<MutationResource<V, T, E>>,
     updated_at: u64,
@@ -40,89 +40,32 @@ impl<
         }
     }
 
-    /// Dead entries are age-zero candidates; a stale mirror can hide a
-    /// settled or freshly completed entry, so each candidate is re-read once.
-    pub(crate) fn evict_oldest(&mut self, cx: &App) -> bool {
-        let mut read = std::collections::HashSet::new();
-        let mut refreshed = false;
-        loop {
-            let target = self
-                .resources
-                .iter()
-                .filter_map(|(id, entry)| {
-                    if !entry.entity.is_upgradable() {
-                        return Some((*id, 0));
-                    }
-                    if entry.loading {
-                        return None;
-                    }
-                    Some((*id, entry.last_updated_ms.unwrap_or(entry.updated_at)))
-                })
-                .min_by_key(|&(_, age)| age);
-
-            let Some((id, _)) = target else {
-                if refreshed {
-                    return false;
-                }
-                refreshed = true;
-                let ids: Vec<EntityId> = self
-                    .resources
-                    .iter()
-                    .filter(|(id, entry)| !read.contains(*id) && entry.entity.is_upgradable())
-                    .map(|(id, _)| *id)
-                    .collect();
-                for id in ids {
-                    let Some(entity) = self.resources.get(&id).and_then(|e| e.entity.upgrade())
-                    else {
-                        continue;
-                    };
-                    let (loading, last_updated) = {
-                        let resource = entity.read(cx);
-                        (resource.is_loading(), resource.last_updated_at_ms())
-                    };
-                    read.insert(id);
-                    if let Some(entry) = self.resources.get_mut(&id) {
-                        entry.loading = loading;
-                        entry.last_updated_ms = last_updated;
-                    }
-                }
-                continue;
-            };
-
-            let Some(entry) = self.resources.get(&id) else {
+    /// Collected entries go first, then the oldest settled ones, down to the cap.
+    fn make_room(&mut self, cx: &App) {
+        let mut settled: Vec<(u64, EntityId)> = Vec::new();
+        self.resources.retain(|id, entry| {
+            let Some(entity) = entry.entity.upgrade() else {
                 return false;
             };
-            if !entry.entity.is_upgradable() || read.contains(&id) {
-                self.resources.remove(&id);
-                return true;
+            let resource = entity.read(cx);
+            entry.loading = resource.is_loading();
+            entry.last_updated_ms = resource.last_updated_at_ms();
+            if !entry.loading {
+                settled.push((entry.last_updated_ms.unwrap_or(entry.updated_at), *id));
             }
-            let Some(entity) = entry.entity.upgrade() else {
-                self.resources.remove(&id);
-                return true;
-            };
-            let mirror_last = entry.last_updated_ms;
-            let (loading, last_updated) = {
-                let resource = entity.read(cx);
-                (resource.is_loading(), resource.last_updated_at_ms())
-            };
-            read.insert(id);
-            if loading {
-                if let Some(entry) = self.resources.get_mut(&id) {
-                    entry.loading = true;
-                    entry.last_updated_ms = last_updated;
-                }
-                continue;
-            }
-            let newer =
-                last_updated.is_some_and(|live| mirror_last.is_none_or(|mirror| live > mirror));
-            if newer {
-                if let Some(entry) = self.resources.get_mut(&id) {
-                    entry.last_updated_ms = last_updated;
-                }
-                continue;
-            }
+            true
+        });
+
+        let excess = (self.resources.len() + 1).saturating_sub(self.max_entries);
+        if excess == 0 {
+            return;
+        }
+        if excess < settled.len() {
+            settled.select_nth_unstable(excess);
+            settled.truncate(excess);
+        }
+        for (_, id) in settled {
             self.resources.remove(&id);
-            return true;
         }
     }
 
@@ -144,7 +87,9 @@ impl<
             return;
         }
 
-        while self.resources.len() >= self.max_entries && self.evict_oldest(cx) {}
+        if self.resources.len() >= self.max_entries {
+            self.make_room(cx);
+        }
 
         self.resources.insert(
             entity_id,

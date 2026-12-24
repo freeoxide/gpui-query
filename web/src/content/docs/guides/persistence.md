@@ -32,7 +32,7 @@ The cache stores type-erased buckets, so persistence has to move typed data (`Ve
 
 ## Register the typed (de)serializers
 
-Only resources whose data type `T` has a registered serializer are emitted, and only types with a registered deserializer come back on `hydrate`. Register both. Serializers are keyed by the concrete `T` alone: registering the same `T` under two error types overwrites the first, and the surviving closure applies to every `(T, E)` bucket. Deserializers are not keyed at all; each registration appends a step, and `hydrate` offers every on-disk entry to every step in registration order. The `E` in `register_deserializer` only picks the bucket that gets primed on success:
+Only resources whose data type `T` has a registered serializer are emitted, and only types with a registered deserializer come back on `hydrate`. Register both. Serializers are keyed by the concrete `T` alone: registering the same `T` under two error types overwrites the first, and the surviving closure applies to every `(T, E)` bucket. Deserializers are not keyed at all; each registration appends a step, and `hydrate` tries them on each on-disk entry in registration order and stops at the first that decodes it. The `E` in `register_deserializer` only picks the bucket that gets primed on success:
 
 ```rust
 use gpui_query::client::QueryClient;
@@ -55,7 +55,7 @@ client.register_deserializer::<Vec<User>, MyError>(
 ```
 
 > [!WARNING] Caution
-> `hydrate` offers every on-disk entry to every registered deserializer. There is no type tag on `PersistedEntry`, so routing is by trial. A deserializer must return `None` for any shape that is not its own, or a foreign entry can be mis-primed. Keep them strict and cheap.
+> `hydrate` gives each on-disk entry to the first registered deserializer that accepts it. There is no type tag on `PersistedEntry`, so routing is by trial. A deserializer must return `None` for any shape that is not its own, or a foreign entry can be mis-primed. Keep them strict and cheap.
 
 ## Implement a Persister
 
@@ -104,7 +104,7 @@ For a one-shot snapshot without the driver, call `client.collect_persist_snapsho
 
 ## Restore on cold start
 
-Restore in two steps so no `&mut` is held across the load await. `load_persisted` loads and version-checks the snapshot with no client or `App` borrow, so it can run on the background executor while the app keeps working. `hydrate_with_snapshot` then applies that snapshot synchronously through the registered deserializers in a short `update_global` lease. Apply before arming `persist_with`, otherwise the priming writes count as cache mutations and can trigger a save-back of the data you just restored.
+Restore in two steps so no `&mut` is held across the load await. `load_persisted` loads and version-checks the snapshot with no client or `App` borrow, so it can run on the background executor while the app keeps working. `hydrate_with_snapshot` then applies that snapshot synchronously through the registered deserializers in a short `update_global` lease. Hydrating skips a query that is loading or already holds data, and it does not schedule a save. Hydrate before arming `persist_with`: its first save replaces the stored snapshot with what is in the cache at that point.
 
 ```rust
 use std::sync::Arc;

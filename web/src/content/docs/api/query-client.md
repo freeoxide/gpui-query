@@ -31,7 +31,7 @@ cx.set_global(client);
 |--------|-------------|
 | `new()` | Create a client with the default policies (`Ttl { ttl_ms: 60_000 }`, `LatestWins`) |
 | `with_policies(cache_policy, request_policy)` | Create a client with custom default policies |
-| `.with_gc_time(ms)` | Set the garbage-collection age cutoff: idle resources older than this are collected (default: 300,000 ms; Success resources survive twice as long, values below 1,000 ms are clamped) |
+| `.with_gc_time(ms)` | How long an unused query stays cached (default: 300,000 ms; `Success` data stays twice as long). Values below 1,000 ms are clamped, except `0`, which drops a query with its last handle. See [Garbage collection](/docs/guides/caching/#garbage-collection) |
 
 ## Typed query access
 
@@ -130,7 +130,7 @@ fn prepare_prefetch_query<T, E>(
 ) -> Option<PreparedFetch<T, E>>
 ```
 
-Prefetch a query in the background. `T` and `E` require `Clone + Send + Sync + 'static`; the timestamp is captured internally, so there is no `now_ms` parameter. `None` means a fresh cache hit (read the cached value via `get_query_data`) or that the request policy ignored the start. `Some(prepared)` binds the request: run your async fetcher with `prepared.signal` and complete it via `prepared.complete_success(data, cx)` / `prepared.complete_failure(e, cx)`. Useful for warming the cache before a user navigates to a new view.
+Prefetch a query in the background. `T` and `E` require `Clone + Send + Sync + 'static`; the timestamp is captured internally, so there is no `now_ms` parameter. `None` means a fresh cache hit (read the cached value via `get_query_data`) or that the request policy ignored the start. `Some(prepared)` binds the request: run your async fetcher with `prepared.signal` and complete it via `prepared.complete_success(data, cx)` / `prepared.complete_failure(e, cx)`. Useful for warming the cache before a user navigates to a new view: the result stays cached for the [GC window](/docs/guides/caching/#garbage-collection) with no view mounted, unless the policy is `NoCache`. If you drop `prepared` without completing it, the next view to use the key fetches again.
 
 ## Optimistic updates
 
@@ -226,7 +226,7 @@ Clear data and error state on matching resources, resetting them to idle while k
 fn remove_queries(&mut self, filter: &QueryKeyFilter)
 ```
 
-Remove matching resources from the registry entirely. This drops each registry entry, the weak entity reference and its co-located sequencer; an entity still held by a mounted view through a strong `Entity` handle survives until its last handle is released. Unlike `reset_queries`, removed keys are no longer registered, and accessing one again creates the resource fresh with a new sequencer. Only query and infinite-query buckets are swept; mutation buckets are left untouched.
+Remove matching resources from the registry entirely, including data cached for views that have closed. An entity still held by a mounted view through a strong `Entity` handle survives until its last handle is released. Unlike `reset_queries`, removed keys are no longer registered, and accessing one again creates the resource fresh with a new sequencer. Only query and infinite-query buckets are swept; mutation buckets are left untouched.
 
 ```rust
 // Remove everything
@@ -275,7 +275,9 @@ Return all mutation entities for a specific `(V, T, E)` type triple. Returns an 
 fn gc(&mut self, cx: &App)
 ```
 
-Collect idle query and mutation resources older than the client's `gc_time_ms`, reading the clock itself. Resources with active requests are never collected: `Loading` mutations always survive, `Success` mutations survive twice the gc time, and `Idle`/`Failure` mutations survive the gc time (floored at 1 second during GC). There is no separate mutation GC pass; `gc` sweeps mutation buckets too. Call this periodically (every 30 seconds is reasonable).
+Release queries that no view uses and that have outlived their [GC window](/docs/guides/caching/#garbage-collection), reading the clock itself. Queries in use always survive. The client sweeps on its own, on a timer and during normal use, so you rarely need to call this.
+
+The same sweep covers mutations: `Loading` ones always survive, `Success` ones for twice the GC time, and `Idle` and `Failure` ones for the GC time, with a floor of 1 second.
 
 ```rust
 let client = cx.global_mut::<QueryClient>();

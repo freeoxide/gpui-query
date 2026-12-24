@@ -320,7 +320,7 @@ impl QueryClient {
         let bg = cx.background_executor().clone();
         let armed = Arc::new(AtomicBool::new(false));
         let flush_state = Arc::new(Mutex::new(PersistFlushState {
-            flushed: HashMap::new(),
+            flushed: Arc::new(HashMap::new()),
             store: Arc::new(PersistSnapshot::new()),
             save_in_flight: false,
             save_queued: false,
@@ -385,7 +385,7 @@ impl QueryClient {
                                     token,
                                 });
                             }
-                            state.flushed.clone()
+                            Arc::clone(&state.flushed)
                         };
                         let delta = cx.update_global::<QueryClient, _>(|client, cx| {
                             Some(client.collect_persist_delta(
@@ -399,9 +399,8 @@ impl QueryClient {
                             drop(ownership.take());
                             return;
                         };
-                        let mut rollback_store: Option<Arc<PersistSnapshot>> = None;
-                        let mut rollback_flushed: Option<HashMap<String, (gpui::EntityId, u64)>> =
-                            None;
+                        drop(flushed_snapshot);
+                        let mut undo = FlushUndo::default();
                         let mut save_snapshot: Option<Arc<PersistSnapshot>> = None;
                         let mut recollect = false;
                         {
@@ -412,8 +411,14 @@ impl QueryClient {
                                 .map(|c| c.path.clone())
                                 .chain(delta.reused.iter().cloned())
                                 .collect();
-                            let prune = state.store.entries.keys().any(|path| !live.contains(path));
-                            if delta.fresh.is_empty() && !prune {
+                            let pruned: Vec<String> = state
+                                .store
+                                .entries
+                                .keys()
+                                .filter(|path| !live.contains(*path))
+                                .cloned()
+                                .collect();
+                            if delta.fresh.is_empty() && pruned.is_empty() {
                                 state.consecutive_failures = 0;
                                 if state.save_queued {
                                     state.save_queued = false;
@@ -423,26 +428,7 @@ impl QueryClient {
                                     state.owner_token = 0;
                                 }
                             } else {
-                                let fresh_epochs: Vec<(String, (gpui::EntityId, u64))> = delta
-                                    .fresh
-                                    .iter()
-                                    .map(|c| (c.path.clone(), (c.entity_id, c.epoch)))
-                                    .collect();
-                                rollback_store = Some(state.store.clone());
-                                rollback_flushed = Some(state.flushed.clone());
-                                {
-                                    let snapshot = Arc::make_mut(&mut state.store);
-                                    if prune {
-                                        snapshot.entries.retain(|path, _| live.contains(path));
-                                    }
-                                    for collected in delta.fresh {
-                                        snapshot.entries.insert(collected.path, collected.entry);
-                                    }
-                                }
-                                if prune {
-                                    state.flushed.retain(|path, _| live.contains(path));
-                                }
-                                state.flushed.extend(fresh_epochs);
+                                undo = state.apply(pruned, delta.fresh);
                                 save_snapshot = Some(state.store.clone());
                             }
                         }
@@ -457,8 +443,6 @@ impl QueryClient {
                         let result = bg.spawn(async move { persister.save(&out).await }).await;
                         match result {
                             Ok(()) => {
-                                drop(rollback_store.take());
-                                drop(rollback_flushed.take());
                                 let queued = {
                                     let mut state = lock_flush_state(&flush_state);
                                     state.consecutive_failures = 0;
@@ -484,12 +468,7 @@ impl QueryClient {
                                 );
                                 let (failures, queued) = {
                                     let mut state = lock_flush_state(&flush_state);
-                                    if let Some(previous) = rollback_store.take() {
-                                        state.store = previous;
-                                    }
-                                    if let Some(previous) = rollback_flushed.take() {
-                                        state.flushed = previous;
-                                    }
+                                    state.roll_back(undo);
                                     state.consecutive_failures =
                                         state.consecutive_failures.saturating_add(1);
                                     let queued = state.save_queued;
@@ -535,7 +514,7 @@ impl QueryClient {
 /// full store as of the last save. The mutex guards the save handoff and the
 /// in-flight/queued pair that orders saves; collection runs without it held.
 struct PersistFlushState {
-    flushed: HashMap<String, (gpui::EntityId, u64)>,
+    flushed: Arc<HashMap<String, FlushIdentity>>,
     store: Arc<PersistSnapshot>,
     save_in_flight: bool,
     save_queued: bool,
@@ -543,6 +522,59 @@ struct PersistFlushState {
     retry_waker: Option<Waker>,
     owner_token: u64,
     next_owner_token: u64,
+}
+
+type FlushIdentity = (gpui::EntityId, u64);
+
+/// What each path held before a flush touched it.
+#[derive(Default)]
+struct FlushUndo {
+    entries: Vec<(String, Option<PersistedEntry>)>,
+    flushed: Vec<(String, Option<FlushIdentity>)>,
+}
+
+impl PersistFlushState {
+    fn apply(
+        &mut self,
+        pruned: Vec<String>,
+        fresh: Vec<crate::client::bucket::shared::PersistCollected>,
+    ) -> FlushUndo {
+        let store = &mut Arc::make_mut(&mut self.store).entries;
+        let flushed = Arc::make_mut(&mut self.flushed);
+        let mut undo = FlushUndo::default();
+        for path in pruned {
+            let entry = store.remove(&path);
+            let identity = flushed.remove(&path);
+            undo.entries.push((path.clone(), entry));
+            undo.flushed.push((path, identity));
+        }
+        for collected in fresh {
+            let path = collected.path;
+            let entry = store.insert(path.clone(), collected.entry);
+            let identity = flushed.insert(path.clone(), (collected.entity_id, collected.epoch));
+            undo.entries.push((path.clone(), entry));
+            undo.flushed.push((path, identity));
+        }
+        undo
+    }
+
+    /// Newest change first: one flush can write the same path twice.
+    fn roll_back(&mut self, undo: FlushUndo) {
+        let store = &mut Arc::make_mut(&mut self.store).entries;
+        for (path, entry) in undo.entries.into_iter().rev() {
+            match entry {
+                Some(entry) => store.insert(path, entry),
+                None => store.remove(&path),
+            };
+        }
+        let flushed = Arc::make_mut(&mut self.flushed);
+        for (path, identity) in undo.flushed.into_iter().rev() {
+            match identity {
+                Some(identity) => flushed.insert(path, identity),
+                None => flushed.remove(&path),
+            };
+        }
+    }
 }
 
 struct FlushOwnership {
@@ -716,9 +748,7 @@ pub fn hydrate_with_snapshot(
     Ok(())
 }
 
-/// Load a snapshot and re-prime the live cache with it: the value-carrying
-/// counterpart to the metadata-only
-/// [`QueryClient::hydrate`](super::QueryClient::hydrate). Stored `to_path()`
+/// Load a snapshot and re-prime the live cache with it. Stored `to_path()`
 /// keys are decoded with `QueryKey::from_path` so `Exact`/`Prefix` filters
 /// match live multi-segment keys. Returns the full loaded snapshot so
 /// callers can inspect entries or prime types with no registered

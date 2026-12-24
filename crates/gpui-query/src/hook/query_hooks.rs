@@ -117,14 +117,10 @@ where
         } else {
             QueryFetchMode::Normal
         };
-        if let (Some(request_id), signal) =
-            begin_request_on_entity(&entity, cx, fetch_mode, Some(key))
-        {
-            let signal = signal.unwrap_or_else(QuerySignal::new);
+        if let Some(fetch) = begin_request_on_entity(&entity, cx, fetch_mode, Some(key)) {
             let weak = entity.downgrade();
             cx.spawn(async move |_this, cx| {
-                fetch_signal_with_retry(fetcher, signal, request_id, &retry_policy, &weak, cx)
-                    .await;
+                fetch_signal_with_retry(fetcher, &fetch, &retry_policy, &weak, cx).await;
             })
             .detach();
         }
@@ -289,13 +285,13 @@ fn spawn_retry_fetch<T, E, C, F, Fut, Out>(
     F: Fn() -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<Out, E>> + Send + 'static,
 {
-    let (Some(request_id), _signal) = begin_request_on_entity(entity, cx, fetch_mode, None) else {
+    let Some(fetch) = begin_request_on_entity(entity, cx, fetch_mode, None) else {
         return;
     };
     let weak = entity.downgrade();
     let retry_policy = entity.read_with(cx, |r, _| r.retry_policy().clone());
     cx.spawn(async move |_this, cx| {
-        fetch_with_retry(fetcher, request_id, &retry_policy, &weak, cx).await;
+        fetch_with_retry(fetcher, &fetch, &retry_policy, &weak, cx).await;
     })
     .detach();
 }
@@ -313,22 +309,19 @@ pub fn fetch_query_with_signal<T, E, C, F, Fut>(
     F: FnOnce(QuerySignal) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<T, E>> + Send + 'static,
 {
-    let (Some(request_id), signal) =
-        begin_request_on_entity(entity, cx, QueryFetchMode::Normal, None)
-    else {
+    let Some(fetch) = begin_request_on_entity(entity, cx, QueryFetchMode::Normal, None) else {
         return;
     };
-    let signal = signal.unwrap_or_else(QuerySignal::new);
     let weak = entity.downgrade();
 
     cx.spawn(async move |_this, cx| {
-        let result = fetcher(signal).await;
+        let result = fetcher(fetch.signal.clone()).await;
 
         let now_ms = super::current_time_ms();
         let Some(entity) = weak.upgrade() else { return };
 
         entity.update(cx, |resource, cx| {
-            if let Some(guard) = resource.accept_current_request(request_id) {
+            if let Some(guard) = resource.accept_current_request(fetch.request_id) {
                 match result {
                     Ok(data) => {
                         resource.reset_retry_count();

@@ -31,6 +31,7 @@ pub struct PreparedFetch<T, E> {
     /// The fetch's logical completion clock, captured at prepare time and
     /// reused by the complete_* methods.
     pub(crate) now_ms: u64,
+    pub(crate) _running: std::sync::Arc<()>,
 }
 
 impl<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> PreparedFetch<T, E> {

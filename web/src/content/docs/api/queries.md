@@ -386,10 +386,10 @@ let opts = QueryOptions::new("users")
 | `retry_policy(p)` | 3 retries, exponential backoff | Automatic retry on failure |
 | `gc_time(ms)` | `300_000` (5 min) | Reserved: not consumed today. Cache retention is configured client-wide via `QueryClient::with_gc_time` |
 | `force()` | `false` | Bypass cache on the mount fetch and override `refetch_on_mount: Never` |
-| `keep_previous()` | `false` | Reserved: stored but not consumed; no effect today |
+| `keep_previous()` | `false` | Deprecated: never had an effect. A refetch already keeps the previous data |
 | `refetch_on_mount` (field) | `RefetchTrigger::Always` | `Never` skips the mount fetch unless `force()` is set. `IfStale` and the default `Always` fetch on mount when not already loading: a fresh `Success` short-circuits, while `Idle`, stale or expired `Success`, and `Failure` refetch |
-| `refetch_on_window_focus` (field) | `RefetchTrigger::Always` | Reserved: stored but not consumed; window-focus refetching is not implemented |
-| `refetch_on_reconnect` (field) | `RefetchTrigger::Always` | Reserved: stored but not consumed; reconnect refetching is not implemented |
+| `refetch_on_window_focus` (field) | `RefetchTrigger::Always` | Deprecated: window-focus refetching is not implemented |
+| `refetch_on_reconnect` (field) | `RefetchTrigger::Always` | Deprecated: reconnect refetching is not implemented |
 
 See [Caching](/docs/guides/caching/) for details on cache policies and GC behavior. See [Retry](/docs/guides/retry/) for retry configuration.
 

@@ -6,4 +6,3 @@ src/paraglide/
 project.inlang/cache/
 .env
 .env.*
-!.env.example

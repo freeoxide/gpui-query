@@ -43,7 +43,10 @@ pub struct QueryOptions {
     pub retry_policy: RetryPolicy,
     /// Default 300_000; reserved: GC runs off `QueryClient::with_gc_time`, so this field has no effect today.
     pub gc_time_ms: u64,
-    /// Reserved: stored but not consumed; setting it has no effect today.
+    #[deprecated(
+        since = "0.4.0",
+        note = "never had an effect; a refetch already keeps the previous data"
+    )]
     pub keep_previous_data: bool,
     /// When `true`, `use_query` bypasses freshness checks (`QueryFetchMode::Force`).
     pub force_fetch: bool,
@@ -54,12 +57,19 @@ pub struct QueryOptions {
     /// `Success`, and `Failure` refetch. `force_fetch` overrides freshness and
     /// `Never`.
     pub refetch_on_mount: RefetchTrigger,
-    /// Reserved: stored but not consumed; window-focus refetching is not implemented.
+    #[deprecated(
+        since = "0.4.0",
+        note = "never had an effect; window-focus refetching is not implemented"
+    )]
     pub refetch_on_window_focus: RefetchTrigger,
-    /// Reserved: stored but not consumed; reconnect refetching is not implemented.
+    #[deprecated(
+        since = "0.4.0",
+        note = "never had an effect; reconnect refetching is not implemented"
+    )]
     pub refetch_on_reconnect: RefetchTrigger,
 }
 
+#[allow(deprecated)]
 impl Default for QueryOptions {
     fn default() -> Self {
         Self {
@@ -142,6 +152,11 @@ impl QueryOptions {
         self
     }
 
+    #[deprecated(
+        since = "0.4.0",
+        note = "never had an effect; a refetch already keeps the previous data"
+    )]
+    #[allow(deprecated)]
     pub fn keep_previous(mut self) -> Self {
         self.keep_previous_data = true;
         self

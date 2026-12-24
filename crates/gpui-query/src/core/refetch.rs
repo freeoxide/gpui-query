@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// `QueryOptions::refetch_on_mount` consumes this trigger; `refetch_on_window_focus`
-/// and `refetch_on_reconnect` remain reserved.
+/// Consumed by `QueryOptions::refetch_on_mount`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RefetchTrigger {
     #[default]

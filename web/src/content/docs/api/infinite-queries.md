@@ -28,7 +28,7 @@ The hook returns two things: an `Entity<InfiniteQueryResource<T, E>>` holding al
 
 The fetcher closure receives `Option<&T>` (the last page for forward fetches, the first page for backward fetches, or `None` on the initial request). It returns `Result<(T, bool), E>` where the `bool` tells the query whether more pages exist.
 
-On creation, the hook starts an initial fetch if the resource is idle. The entity is registered with [QueryClient](/docs/api/query-client/) for shared caching and garbage collection.
+On creation, the hook starts an initial fetch if the resource is idle. [QueryClient](/docs/api/query-client/) keeps the pages after the last view closes. A new view reuses them while they are fresh; a stale or failed list starts again from the first page.
 
 ### Minimal example
 

@@ -47,8 +47,8 @@ register (de)serializers  ──►  hydrate() at cold start  ──►  persist
 ```
 
 1. **Register** a serializer and deserializer per resource data type `T`. Only resources with a registered serializer are emitted into the snapshot; unregistered types are skipped.
-2. **`hydrate()`** at startup: load the snapshot, offer each on-disk entry to every registered deserializer, prime matches via `set_query_data::<T, E>`.
-3. **`persist_with()`**: install a drop-guard driver. The first `CacheMutation` bump in a window (a query/mutation resolving, `set_query_data`, invalidation, GC eviction) arms a task that waits out the debounce, then collects a fresh snapshot on the main thread and saves it on GPUI's `background_executor`. Bumps arriving while a task is armed are free; every save reflects the latest state.
+2. **`hydrate()`** at startup: load the snapshot and give each entry to the first registered deserializer that accepts it. The query becomes `Success` with its stored timestamp, policy, and `meta`, unless it is loading or already holds data. No save is scheduled.
+3. **`persist_with()`**: install a drop-guard driver. The first `CacheMutation` bump in a window (a query or mutation resolving, `set_query_data`, `reset_queries`) arms a task that waits out the debounce, then collects a fresh snapshot on the main thread and saves it on GPUI's `background_executor`. Bumps arriving while a task is armed are free; every save reflects the latest state.
 
 The snapshot value is an opaque `serde_json::Value`; the typed round-trip is driven by the registries, so core never needs a `T: Serialize` bound.
 
@@ -185,9 +185,9 @@ cx.spawn(async move |cx| {
 }).detach();
 ```
 
-Apply before arming `persist_with`, otherwise the priming writes count as cache mutations and can trigger a save-back of the data you just restored. `load_persisted` is version-gated, and `hydrate_with_snapshot` checks the version again so a hand-built snapshot cannot bypass the gate.
+Hydrate before arming `persist_with`: its first save replaces the stored snapshot with what is in the cache at that point. `load_persisted` is version-gated, and `hydrate_with_snapshot` checks the version again so a hand-built snapshot cannot bypass the gate.
 
-> Name collision: there is also a legacy `QueryClient::hydrate(&mut self, _state, _cx)` **method** (metadata-only, no-op stub; see Legacy tier below). The value-carrying primitive is the **free function** `hydrate(...)`.
+> Use the free function `hydrate(...)`. The `QueryClient::hydrate` method is deprecated and does nothing.
 
 ```rust
 impl QueryClient {
@@ -205,7 +205,7 @@ impl QueryClient {
 
 - `f`/`deserialize` are **plain `fn` pointers** (not closures): `Send + Sync + 'static` with no boxing at the call site. The registry boxes each pointer internally (`Box<dyn Fn>` / `Arc<dyn Fn>`) for type-erased storage, one allocation per registered type, not per save.
 - `SerializerRegistry` keys on `TypeId::of::<T>()` alone (not `(T, E)`), because the bucket impls look up by `T`. Serialization depends only on the data type. **Registering two serializers for the same `T` under different `E` silently overwrites** (last wins); whichever survives applies to both `(T, E)` buckets, which is correct because the value *is* that `T`.
-- `DeserializerRegistry` is a `Vec<(TypeId, step)>`. **`hydrate` offers each entry to every deserializer**, O(deserializers × entries). There is no type discriminator on `PersistedEntry`, so routing is by trial.
+- `DeserializerRegistry` is an ordered list of decode steps with no type key. `hydrate` tries them on each entry in registration order and stops at the first that decodes it. There is no type discriminator on `PersistedEntry`, so routing is by trial.
 - **Strict-deserializer contract:** a deserializer MUST return `None` for any JSON shape it does not recognize as its own `T`. A lax decoder that accepts a foreign shape wastes work and can mis-prime. Keep them strict and cheap (`v.as_str().map(...)` for a string, `serde_json::from_value(v).ok()` for a struct).
 
 ---
@@ -541,37 +541,13 @@ impl<T> Fetched<T> {
 
 ---
 
-## Legacy tier (metadata-only): steer away
-
-Alongside the value-carrying `Persister`, the main crate retains an older **metadata-only** persistence API (also gated behind `persist`), kept for back-compat. It carries **no data**:
-
-```rust
-#[cfg(feature = "persist")]
-pub trait QueryPersister: Send + Sync {
-    fn load(&self) -> Vec<DehydratedEntry>;
-    fn save(&self, entries: Vec<DehydratedEntry>);
-}
-
-#[cfg(feature = "persist")]
-pub struct DehydratedEntry { pub key: String, pub type_id: std::any::TypeId, pub kind: &'static str }
-```
-
-And on `QueryClient`:
-
-| Method | Behavior |
-|---|---|
-| `dehydrate(&self, cx: &App) -> DehydratedState` | collects key + `TypeId` + kind of `Success` entries only (**no data**) |
-| `hydrate(&mut self, _state, _cx)` | **no-op stub**: body is empty; callers must iterate and `set_query_data` themselves |
-| `persist(&self, &dyn QueryPersister, cx)` | dehydrates + saves entries (metadata-only) |
-| `restore(persister: &dyn QueryPersister) -> Vec<DehydratedEntry>` | associated fn (no `&self`); loads raw entries |
-
-Prefer the **value-carrying** `Persister` + `persist_with` + free-fn `hydrate` for any new code; it round-trips real data through the serializer/deserializer registries. The legacy types exist only to avoid breaking the old `dehydrate`/`hydrate`/`persist`/`restore` surface.
+The older `QueryPersister` trait and `QueryClient::dehydrate` / `persist` / `restore` carry keys and types but no data. Use `Persister` with `persist_with` and `hydrate`.
 
 ---
 
 ## Gotchas
 
-- **Strict deserializers are load-bearing.** `hydrate` offers every on-disk entry to every registered deserializer (O(n × m), no type discriminator). A permissive decoder that accepts a foreign shape will mis-prime the wrong bucket. Return `None` for anything that isn't unambiguously your `T`.
+- **Strict deserializers are load-bearing.** `hydrate` gives each on-disk entry to the first registered deserializer that accepts it, with no type discriminator. A permissive decoder that accepts a foreign shape will mis-prime the wrong bucket. Return `None` for anything that isn't unambiguously your `T`.
 - **TypeId-only registry overwrites.** `register_serializer::<T, E_a>` then `register_serializer::<T, E_b>` for the same `T` silently overwrites; both are keyed on `TypeId::of::<T>()`. Last write wins, and it applies to both `(T, E)` buckets. This is correct (the value *is* that `T`) but surprises people expecting per-`(T, E)` keying.
 - **Non-object-safe traits.** `Persister` and `HttpBackend` both return `impl Future` and are consumed generically (`persist_with<P: Persister>`, `HttpCache<B: HttpBackend>`). You cannot `Box<dyn Persister>` or `Box<dyn HttpBackend>`; use an `enum` of backends or generic plumbing instead.
 - **Mutex guards never cross `.await`.** `HttpCache` guards all of its state with a single `std::sync::Mutex` (metadata and body in one entry, stored together), and `FilePersister` serializes writes through its own `Mutex`; both clone the value out and drop the guard before yielding. If you write your own `Persister`/`HttpBackend`, do the same: holding a `std` mutex guard across `.await` usually makes the future `!Send`, so it stops compiling on executors that require `Send`.

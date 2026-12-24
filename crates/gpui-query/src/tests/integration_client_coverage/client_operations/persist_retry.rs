@@ -366,3 +366,45 @@ fn persist_always_failing_saves_are_bounded_by_backoff(cx: &mut TestAppContext) 
         "ten simulated minutes of failures must stay bounded by the backoff schedule, got {attempts} saves"
     );
 }
+
+#[derive(Clone, Default)]
+struct AddressPersister(Arc<StdMutex<Vec<usize>>>);
+
+impl Persister for AddressPersister {
+    async fn load(&self) -> Result<PersistSnapshot, PersistError> {
+        Ok(PersistSnapshot::new())
+    }
+
+    async fn save(&self, snapshot: &PersistSnapshot) -> Result<(), PersistError> {
+        self.0
+            .lock()
+            .unwrap()
+            .push(std::ptr::from_ref(snapshot).addr());
+        Ok(())
+    }
+}
+
+#[gpui::test]
+fn persist_flushes_update_one_store_without_copying_it(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    let persister = AddressPersister::default();
+    let (_handle, _entity) = cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.register_serializer::<String, QueryError>(ser_string);
+            let handle = client.persist_with(persister.clone(), zero_debounce(), cx);
+            let entity = client.resource::<String, QueryError>("one_store", cx);
+            entity.update(cx, |r, _| {
+                r.apply_success("v0".to_string(), crate::client::current_time_ms())
+            });
+            (handle, entity)
+        })
+    });
+    for value in ["v1", "v2", "v3"] {
+        set_value(cx, "one_store", value);
+        cx.run_until_parked();
+    }
+
+    let addresses = persister.0.lock().unwrap().clone();
+    assert_eq!(addresses.len(), 3);
+    assert!(addresses.iter().all(|address| *address == addresses[0]));
+}

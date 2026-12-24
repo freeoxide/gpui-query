@@ -2,6 +2,8 @@
 //! `InfiniteQueryBucket` do identically (get-or-create, eviction, GC, bulk
 //! matching, diagnostics, persistence collection).
 
+use std::sync::Arc;
+
 use ahash::AHashMap;
 use gpui::{App, AppContext as _, Entity};
 
@@ -13,7 +15,9 @@ use crate::core::{
     RequestId, RequestPolicy,
 };
 
-use super::types::{BucketEntry, DEFAULT_MAX_ENTRIES, MIN_GC_TIME_MS, SUCCESS_GC_MULTIPLIER};
+use super::types::{
+    BucketEntry, DEFAULT_MAX_ENTRIES, EVICTION_BATCH_DIVISOR, MIN_GC_TIME_MS, SUCCESS_GC_MULTIPLIER,
+};
 use crate::client::time::current_time_ms;
 
 /// Runs GC every this many resource operations, so it fires in production
@@ -30,9 +34,9 @@ pub(crate) trait BucketResource {
     ) -> Self;
     fn resource_status(&self) -> QueryStatus;
     fn resource_is_loading(&self) -> bool;
+    fn resource_active_request_id(&self) -> Option<RequestId>;
     fn resource_last_updated(&self) -> Option<u64>;
     fn resource_cache_policy(&self) -> CachePolicy;
-    fn resource_request_policy(&self) -> RequestPolicy;
     fn set_resource_cache_policy(&mut self, policy: CachePolicy);
     fn set_resource_request_policy(&mut self, policy: RequestPolicy);
     fn resource_cache_age_ms(&self, now_ms: u64) -> Option<u64>;
@@ -45,6 +49,8 @@ pub(crate) trait BucketResource {
     fn resource_invalidate(&mut self);
     fn resource_reset(&mut self);
     fn resource_cancel_inflight(&mut self);
+    /// Whether a new view can pick up a settled resource only the cache holds.
+    fn reusable_when_unheld(&self, now_ms: u64) -> bool;
 }
 
 impl<T: 'static, E: 'static> BucketResource for QueryResource<T, E> {
@@ -61,14 +67,14 @@ impl<T: 'static, E: 'static> BucketResource for QueryResource<T, E> {
     fn resource_is_loading(&self) -> bool {
         self.is_loading()
     }
+    fn resource_active_request_id(&self) -> Option<RequestId> {
+        self.active_request_id()
+    }
     fn resource_last_updated(&self) -> Option<u64> {
         self.last_updated_at_ms()
     }
     fn resource_cache_policy(&self) -> CachePolicy {
         self.cache_policy()
-    }
-    fn resource_request_policy(&self) -> RequestPolicy {
-        self.request_policy()
     }
     fn set_resource_cache_policy(&mut self, policy: CachePolicy) {
         self.set_cache_policy(policy);
@@ -97,6 +103,9 @@ impl<T: 'static, E: 'static> BucketResource for QueryResource<T, E> {
     }
     fn resource_cancel_inflight(&mut self) {
         self.cancel_inflight();
+    }
+    fn reusable_when_unheld(&self, _now_ms: u64) -> bool {
+        self.status() != QueryStatus::Success || self.cache_policy() != CachePolicy::NoCache
     }
 }
 
@@ -114,14 +123,14 @@ impl<T: 'static, E: 'static> BucketResource for InfiniteQueryResource<T, E> {
     fn resource_is_loading(&self) -> bool {
         self.is_loading()
     }
+    fn resource_active_request_id(&self) -> Option<RequestId> {
+        self.active_request_id()
+    }
     fn resource_last_updated(&self) -> Option<u64> {
         self.last_updated_at_ms()
     }
     fn resource_cache_policy(&self) -> CachePolicy {
         self.cache_policy()
-    }
-    fn resource_request_policy(&self) -> RequestPolicy {
-        self.request_policy()
     }
     fn set_resource_cache_policy(&mut self, policy: CachePolicy) {
         self.set_cache_policy(policy);
@@ -151,18 +160,31 @@ impl<T: 'static, E: 'static> BucketResource for InfiniteQueryResource<T, E> {
     fn resource_cancel_inflight(&mut self) {
         self.cancel_inflight();
     }
+    /// Mounting fetches only from `Idle`, so a stale or failed page list would
+    /// never refresh.
+    fn reusable_when_unheld(&self, now_ms: u64) -> bool {
+        match self.status() {
+            QueryStatus::Success => self
+                .cache_age_ms(now_ms)
+                .is_some_and(|age_ms| self.cache_policy().is_fresh(age_ms)),
+            QueryStatus::Failure | QueryStatus::Cancelled => false,
+            QueryStatus::Idle | QueryStatus::LoadingEmpty | QueryStatus::LoadingWithData => true,
+        }
+    }
 }
 
 pub(crate) struct ResourceBucket<R> {
     pub(crate) entries: AHashMap<QueryKey, BucketEntry<R>>,
     pub(crate) max_entries: usize,
+    retain_unused: bool,
 }
 
 impl<R: BucketResource + 'static> ResourceBucket<R> {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn with_retention(retain_unused: bool) -> Self {
         Self {
             entries: AHashMap::new(),
             max_entries: DEFAULT_MAX_ENTRIES,
+            retain_unused,
         }
     }
 
@@ -196,7 +218,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
 
     /// Live entries refresh differing policies in place; a dead weak
     /// reference is overwritten in place (length unchanged, no eviction),
-    /// while a vacant insert at capacity evicts the oldest entry first.
+    /// while a vacant insert at capacity makes room first.
     fn get_or_create_impl(
         &mut self,
         key: QueryKey,
@@ -205,21 +227,29 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         cx: &mut App,
         mint_request_id: bool,
     ) -> (Entity<R>, Option<RequestId>) {
+        let now_ms = current_time_ms();
+        let retain = self.retain_unused && cache_policy != CachePolicy::NoCache;
         if let Some(entry) = self.entries.get_mut(&key) {
+            let reusable = entry.retained.as_ref().is_none_or(|entity| {
+                let resource = entity.read(cx);
+                if resource.resource_is_loading() {
+                    entry.has_running_fetch(resource.resource_active_request_id())
+                } else {
+                    resource.reusable_when_unheld(now_ms)
+                }
+            });
+            if !reusable {
+                entry.release_unless_held();
+            }
             if let Some(entity) = entry.entity.upgrade() {
-                let (needs_update, last_updated, loading) = entity.read_with(cx, |resource, _| {
-                    let needs_update = resource.resource_cache_policy() != cache_policy
-                        || resource.resource_request_policy() != request_policy;
-                    (
-                        needs_update,
-                        resource.resource_last_updated(),
-                        resource.resource_is_loading(),
-                    )
-                });
-                entry.last_updated_ms = last_updated;
-                entry.loading = loading;
-                entry.updated_at = current_time_ms();
-                if needs_update {
+                let resource = entity.read(cx);
+                entry.last_updated_ms = resource.resource_last_updated();
+                entry.loading = resource.resource_is_loading();
+                entry.updated_at = now_ms;
+                entry.retained = retain.then(|| entity.clone());
+                let requested = (cache_policy, request_policy);
+                if entry.requested != requested {
+                    entry.requested = requested;
                     entity.update(cx, |resource, _| {
                         resource.set_resource_cache_policy(cache_policy);
                         resource.set_resource_request_policy(request_policy);
@@ -229,7 +259,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
                 return (entity, request_id);
             }
         } else if self.entries.len() >= self.max_entries {
-            while self.entries.len() >= self.max_entries && self.evict_oldest(cx) {}
+            self.make_room(cx);
         }
 
         let mut sequencer = crate::core::RequestSequencer::new();
@@ -239,8 +269,11 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
             key,
             BucketEntry {
                 entity: entity.downgrade(),
+                retained: retain.then(|| entity.clone()),
+                fetch: None,
+                requested: (cache_policy, request_policy),
                 sequencer,
-                updated_at: current_time_ms(),
+                updated_at: now_ms,
                 last_updated_ms: None,
                 loading: false,
             },
@@ -248,94 +281,52 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         (entity, request_id)
     }
 
-    /// Dead entries are age-zero candidates; a stale mirror can hide a
-    /// settled or freshly completed entry, so each candidate is re-read once.
-    pub(crate) fn evict_oldest(&mut self, cx: &App) -> bool {
-        let mut read = std::collections::HashSet::new();
-        let mut refreshed = false;
-        loop {
-            let target = self
-                .entries
-                .iter()
-                .filter_map(|(key, entry)| {
-                    if !entry.entity.is_upgradable() {
-                        return Some((key, 0));
-                    }
-                    if entry.loading {
-                        return None;
-                    }
-                    Some((key, entry.last_updated_ms.unwrap_or(entry.updated_at)))
-                })
-                .min_by_key(|&(_, age)| age);
-
-            let Some((key, _)) = target else {
-                if refreshed {
-                    return false;
-                }
-                refreshed = true;
-                let keys: Vec<QueryKey> = self
-                    .entries
-                    .iter()
-                    .filter(|(key, entry)| !read.contains(*key) && entry.entity.is_upgradable())
-                    .map(|(key, _)| key.clone())
-                    .collect();
-                for key in keys {
-                    let Some(entity) = self.entries.get(&key).and_then(|e| e.entity.upgrade())
-                    else {
-                        continue;
-                    };
-                    let (loading, last_updated) = entity.read_with(cx, |resource, _| {
-                        (
-                            resource.resource_is_loading(),
-                            resource.resource_last_updated(),
-                        )
-                    });
-                    read.insert(key.clone());
-                    if let Some(entry) = self.entries.get_mut(&key) {
-                        entry.loading = loading;
-                        entry.last_updated_ms = last_updated;
-                    }
-                }
-                continue;
-            };
-
-            let key = key.clone();
-            let Some(entry) = self.entries.get(&key) else {
+    /// Collected entries go first, then a batch of unused ones oldest first.
+    /// Entries in use go only when nothing else brings the bucket under its
+    /// cap, and never while loading.
+    fn make_room(&mut self, cx: &App) {
+        let mut candidates: Vec<(u64, QueryKey)> = Vec::new();
+        self.entries.retain(|key, entry| {
+            let Some(entity) = entry.entity.upgrade() else {
                 return false;
             };
-            if !entry.entity.is_upgradable() || read.contains(&key) {
-                self.entries.remove(&key);
-                return true;
+            let resource = entity.read(cx);
+            entry.loading = resource.resource_is_loading();
+            entry.last_updated_ms = resource.resource_last_updated();
+            if !entry.loading || !entry.has_running_fetch(resource.resource_active_request_id()) {
+                candidates.push((entry.recency(), key.clone()));
             }
-            let Some(entity) = entry.entity.upgrade() else {
-                self.entries.remove(&key);
-                return true;
+            true
+        });
+
+        let excess = (self.entries.len() + 1).saturating_sub(self.max_entries);
+        if excess == 0 {
+            return;
+        }
+
+        candidates.sort_unstable_by_key(|(recency, _)| *recency);
+
+        let batch = excess.max(self.max_entries / EVICTION_BATCH_DIVISOR);
+        let mut evicted = 0;
+        let mut in_use = Vec::new();
+        for (_, key) in candidates {
+            if evicted == batch {
+                return;
+            }
+            let Some(entry) = self.entries.get_mut(&key) else {
+                continue;
             };
-            let mirror_last = entry.last_updated_ms;
-            let (loading, last_updated) = entity.read_with(cx, |resource, _| {
-                (
-                    resource.resource_is_loading(),
-                    resource.resource_last_updated(),
-                )
-            });
-            read.insert(key.clone());
-            if loading {
-                if let Some(entry) = self.entries.get_mut(&key) {
-                    entry.loading = true;
-                    entry.last_updated_ms = last_updated;
-                }
-                continue;
+            if !entry.release_unless_held() {
+                self.entries.remove(&key);
+                evicted += 1;
+            } else if !entry.loading {
+                in_use.push(key);
             }
-            let newer =
-                last_updated.is_some_and(|live| mirror_last.is_none_or(|mirror| live > mirror));
-            if newer {
-                if let Some(entry) = self.entries.get_mut(&key) {
-                    entry.last_updated_ms = last_updated;
-                }
-                continue;
+        }
+        if evicted < excess {
+            for key in in_use.iter().take(batch - evicted) {
+                self.entries.remove(key);
             }
-            self.entries.remove(&key);
-            return true;
         }
     }
 
@@ -348,6 +339,19 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         key: &QueryKey,
     ) -> Option<&mut crate::core::RequestSequencer> {
         self.entries.get_mut(key).map(|e| &mut e.sequencer)
+    }
+
+    /// The caller keeps the token for as long as it will complete the request.
+    pub(crate) fn track_fetch(&mut self, key: &QueryKey, request_id: RequestId) -> Arc<()> {
+        let token = Arc::new(());
+        if let Some(entry) = self.entries.get_mut(key) {
+            entry.fetch = Some((request_id, Arc::downgrade(&token)));
+        }
+        token
+    }
+
+    pub(crate) fn retains_any(&self) -> bool {
+        self.entries.values().any(|entry| entry.retained.is_some())
     }
 
     pub(crate) fn all_entities(&self) -> Vec<Entity<R>> {
@@ -383,13 +387,11 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
     /// wakes.
     pub(crate) fn invalidate_matching(&mut self, filter: &QueryKeyFilter, cx: &mut App) {
         self.for_each_matching_entry(filter, cx, |entity, cx| {
-            // invalidate() only clears last_updated_at; skip the no-op update.
             let needs_invalidate = entity.read_with(cx, |r, _| r.resource_last_updated().is_some());
             if needs_invalidate {
                 entity.update(cx, |resource, _| resource.resource_invalidate());
             }
         });
-        self.touch_matching(filter);
     }
 
     pub(crate) fn reset_matching(&mut self, filter: &QueryKeyFilter, cx: &mut App) {
@@ -407,18 +409,6 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         }
         #[cfg(not(feature = "persist"))]
         let _ = reset_any;
-        self.touch_matching(filter);
-    }
-
-    /// Invalidated/reset resources lose their own `last_updated_at`, so the
-    /// user action must restart the GC age baseline or live entries are evicted.
-    fn touch_matching(&mut self, filter: &QueryKeyFilter) {
-        let now_ms = current_time_ms();
-        for (key, entry) in self.entries.iter_mut() {
-            if filter.matches(key) {
-                entry.updated_at = now_ms;
-            }
-        }
     }
 
     /// Gates on the authoritative `is_loading()` read: the entry mirror
@@ -438,9 +428,9 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         self.entries.retain(|k, _| !filter.matches(k));
     }
 
-    /// Loading always survives; `Success` survives while its cache policy can
-    /// still serve it and until `SUCCESS_GC_MULTIPLIER * gc_time_ms`; other
-    /// statuses survive `gc_time_ms`, aging from `updated_at` if never completed.
+    /// Entries in use always survive. Unused ones are released once untouched
+    /// for `gc_time_ms` (`SUCCESS_GC_MULTIPLIER` times that for `Success` and
+    /// loading), or later while a stale-while-revalidate policy can serve them.
     pub(crate) fn gc(&mut self, now_ms: u64, gc_time_ms: u64, cx: &App) {
         let gc_threshold = gc_time_ms.max(MIN_GC_TIME_MS);
         let success_threshold = gc_threshold.saturating_mul(SUCCESS_GC_MULTIPLIER as u64);
@@ -450,36 +440,47 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
                 return false;
             };
             let resource = entity.read(cx);
-
-            let last_updated = resource.resource_last_updated();
-            entry.last_updated_ms = last_updated;
+            entry.last_updated_ms = resource.resource_last_updated();
             entry.loading = resource.resource_is_loading();
 
-            if entry.loading {
-                return true;
-            }
-
-            let status = resource.resource_status();
-            let age_ms = last_updated
-                .map(|updated| now_ms.saturating_sub(updated))
-                .unwrap_or_else(|| now_ms.saturating_sub(entry.updated_at));
-
-            if status == QueryStatus::Success {
-                let cache_policy = resource.resource_cache_policy();
-                if cache_policy.can_serve_stale() && !cache_policy.is_expired(age_ms) {
-                    return true;
+            let window_ms = match resource.resource_status() {
+                QueryStatus::Idle | QueryStatus::Failure | QueryStatus::Cancelled => gc_threshold,
+                QueryStatus::LoadingEmpty | QueryStatus::LoadingWithData => {
+                    if entry.has_running_fetch(resource.resource_active_request_id()) {
+                        success_threshold
+                    } else {
+                        0
+                    }
                 }
-                return age_ms < success_threshold;
-            }
+                QueryStatus::Success => {
+                    let cache_policy = resource.resource_cache_policy();
+                    let serves_stale = cache_policy.can_serve_stale()
+                        && resource
+                            .resource_cache_age_ms(now_ms)
+                            .is_some_and(|age_ms| !cache_policy.is_expired(age_ms));
+                    if serves_stale {
+                        return true;
+                    }
+                    if cache_policy == CachePolicy::NoCache {
+                        0
+                    } else {
+                        success_threshold
+                    }
+                }
+            };
+            drop(entity);
 
-            if !matches!(
-                status,
-                QueryStatus::Idle | QueryStatus::Failure | QueryStatus::Cancelled
-            ) {
+            let last_used = entry
+                .last_updated_ms
+                .map_or(entry.updated_at, |updated| updated.max(entry.updated_at));
+            if now_ms.saturating_sub(last_used) < window_ms {
                 return true;
             }
-
-            age_ms < gc_threshold
+            let held = entry.release_unless_held();
+            if held {
+                entry.updated_at = now_ms;
+            }
+            held
         });
     }
 

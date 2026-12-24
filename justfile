@@ -26,10 +26,6 @@ release-check:
     cargo build --all-features --release
     cargo clippy --all-features --all-targets --release -- -D warnings
 
-# Pin legacy (gpui 0.2.2) transitive deps below the libc ENOATTR removal on a fresh lockfile
-pin-deps:
-    bash .github/scripts/pin-deps.sh crates/gpui-query-legacy
-
 # ---- Wasm ----
 
 # Verify the wasm compile boundary (mirrors the Wasm Check CI workflow):
@@ -91,9 +87,9 @@ releases:
 # Usage: just release 0.1.2
 release version:
     @echo "Preparing release {{ version }}..."
-    @first="$(grep -m1 -oP '^## \[\K[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(?=\])' CHANGELOG.md)" && [ "$first" = "{{ version }}" ] || (echo "Error: the newest CHANGELOG section is [$first], not [{{ version }}]. Add a [{{ version }}] section at the top." && exit 1)
+    @first="$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)\].*/\1/p' CHANGELOG.md | head -n 1)" && [ "$first" = "{{ version }}" ] || (echo "Error: the newest CHANGELOG section is [$first], not [{{ version }}]. Add a [{{ version }}] section at the top." && exit 1)
     git add CHANGELOG.md
-    git diff --cached --quiet && echo "Nothing staged. Make sure CHANGELOG.md has changes." && exit 1
+    @if git diff --cached --quiet; then echo "Nothing staged. Make sure CHANGELOG.md has changes."; exit 1; fi
     git commit -m "chore: release v{{ version }}"
     git push origin master
     @echo "Pushed. The Changelog Release workflow will handle the rest: tag, GitHub Release, publish, deploy."
