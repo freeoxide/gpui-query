@@ -6,11 +6,11 @@ order: 0
 
 gpui-query loads async data for the views of a GPUI app, keeps it in a cache and shares it between views. GPUI is the framework behind the Zed editor. The API follows the patterns of TanStack Query.
 
+The [installation](/docs/getting-started/installation/) page covers feature flags and setup. The [quick start](/docs/getting-started/quick-start/) shows a first query and a first mutation.
+
 ```sh
 cargo add gpui-query --features hook
 ```
-
-After [installation](/docs/getting-started/installation/), the [quick start](/docs/getting-started/quick-start/) shows a first query and a first mutation.
 
 ## Find the page you need
 
