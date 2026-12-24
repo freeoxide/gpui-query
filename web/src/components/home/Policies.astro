@@ -1,0 +1,66 @@
+---
+import { cn } from "#brand/brand-utils.ts";
+import { rustNumber, swrStaleMs, swrTtlMs, ttlMs } from "#src/lib/crate-defaults";
+
+const axisMs = 120_000;
+const ticks = [0, 30, 60, 90];
+const swrEndMs = swrTtlMs + swrStaleMs;
+
+type Tone = "fresh" | "stale" | "expired";
+
+const tones: Record<Tone, string> = {
+  fresh: "bg-primary text-primary-foreground",
+  stale: "border border-primary bg-primary/20",
+  expired: "border border-foreground/40",
+};
+
+const policies: { code: string; use: string; parts: { tone: Tone; label: string; detail: string; ms: number }[] }[] = [
+  {
+    code: "NoCache",
+    use: "For data that must never be old",
+    parts: [{ tone: "expired", label: "Never fresh", detail: "Every view sends a request", ms: axisMs }],
+  },
+  {
+    code: `Ttl { ttl_ms: ${rustNumber(ttlMs)} }`,
+    use: "The default",
+    parts: [
+      { tone: "fresh", label: "Fresh", detail: "No request", ms: ttlMs },
+      { tone: "expired", label: "Expired", detail: "New request", ms: axisMs - ttlMs },
+    ],
+  },
+  {
+    code: `StaleWhileRevalidate { ttl_ms: ${rustNumber(swrTtlMs)}, stale_ms: ${rustNumber(swrStaleMs)} }`,
+    use: "For feeds, dashboards and lists",
+    parts: [
+      { tone: "fresh", label: "Fresh", detail: "No request", ms: swrTtlMs },
+      { tone: "stale", label: "Stale", detail: "Shown while a new request runs", ms: swrStaleMs },
+      { tone: "expired", label: "Expired", detail: "New request", ms: axisMs - swrEndMs },
+    ],
+  },
+];
+---
+
+<div class="grid gap-x-12 gap-y-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-y-6">
+  <p class="text-sm text-muted-foreground">Time since the data was loaded</p>
+  <div class="grid grid-cols-4 text-sm text-muted-foreground tabular-nums">
+    {ticks.map((tick) => <span class="border-s border-foreground/40 ps-2">{tick} s</span>)}
+  </div>
+  {
+    policies.map(({ code, use, parts }) => (
+      <>
+        <div class="flex min-w-0 flex-col justify-center gap-1 max-lg:mt-6">
+          <h3 class="font-mono text-sm font-medium break-words">{code}</h3>
+          <p class="text-sm text-muted-foreground">{use}</p>
+        </div>
+        <ol class="flex min-h-20 text-sm">
+          {parts.map(({ tone, label, detail, ms }) => (
+            <li style={`flex: ${ms} 0 0`} class={cn("flex min-w-0 flex-col justify-center rounded-chip p-2 lg:px-4", tones[tone])}>
+              <span class="font-medium">{label}</span>
+              <span class="max-sm:text-xs">{detail}</span>
+            </li>
+          ))}
+        </ol>
+      </>
+    ))
+  }
+</div>

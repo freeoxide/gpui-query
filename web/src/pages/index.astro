@@ -1,41 +1,81 @@
 ---
-import { softwareSourceCode } from "@hmziqrs/brand-core/structured-data";
-import AnnotatedFigure from "#src/components/landing/annotated-figure.astro";
-import Architecture from "#src/components/landing/architecture.astro";
-import BeforeAfter from "#src/components/landing/before-after.astro";
-import CacheDeck from "#src/components/landing/cache-deck.astro";
-import Closing from "#src/components/landing/closing.astro";
-import Comparison from "#src/components/landing/comparison.astro";
-import Features from "#src/components/landing/features.astro";
-import Hero from "#src/components/landing/hero.astro";
-import HookTabs from "#src/components/landing/hook-tabs.astro";
+import { softwareApplication } from "@hmziqrs/brand-core/structured-data";
+import HeroNote from "#brand/blocks/site/hero-note.astro";
+import HeroShell from "#brand/blocks/site/hero-shell.astro";
+import Section from "#brand/blocks/site/section.astro";
+import AccentTitle from "#brand/blocks/sections/accent-title.astro";
+import CopyRow from "#brand/components/copy-row.astro";
+import Glass from "#brand/components/glass.astro";
+import ShaderMaterial from "#brand/components/shader-material.astro";
+import { Button } from "#brand/starwind/button/index.ts";
+import Defaults from "#src/components/home/Defaults.astro";
+import LifeTimeline from "#src/components/home/LifeTimeline.astro";
+import LifeWindows from "#src/components/home/LifeWindows.astro";
+import Policies from "#src/components/home/Policies.astro";
+import Snippets from "#src/components/home/Snippets.astro";
 import Site from "#src/layouts/Site.astro";
 import { pageMeta } from "#src/lib/page-meta";
-import site from "#src/site";
+import { latestVersion } from "#src/lib/release";
+import site, { installCommand, repo } from "#src/site";
 
-const { title, description } = pageMeta.home;
-const structuredData = {
-  ...softwareSourceCode({
-    name: site.name,
-    url: site.url,
-    description: "Zero-boilerplate async state management for GPUI",
-    programmingLanguage: "Rust",
-    codeRepository: site.github ?? site.url,
-  }),
-  license: `${site.github}/blob/master/LICENSE`,
-};
+const { title, heading, description } = pageMeta.home;
 ---
 
-<Site head={{ title, description, structuredData }}>
-  <div data-pagefind-body>
-    <Hero />
-    <Features />
-    <CacheDeck />
-    <HookTabs />
-    <BeforeAfter />
-    <Comparison />
-    <AnnotatedFigure />
-    <Architecture />
-    <Closing />
-  </div>
+<Site
+  head={{
+    title,
+    description,
+    image: site.og.image,
+    structuredData: softwareApplication({
+      name: site.name,
+      url: `${site.url}/`,
+      description,
+      applicationCategory: "DeveloperApplication",
+      operatingSystem: "Cross-platform",
+      softwareVersion: latestVersion,
+    }),
+  }}
+  rhythm="landing"
+  mainClassName="py-0 md:py-0"
+>
+  <HeroShell asideSize="wide" class="dark group/life py-8 text-foreground lg:pb-24">
+    <Fragment slot="stage">
+      <ShaderMaterial preset="copper-sweep" rendering="live" animated={false} controls={false} loading="eager" fetchpriority="high" class="absolute inset-0" />
+      <div aria-hidden="true" class="absolute inset-0 bg-background/50"></div>
+    </Fragment>
+    <AccentTitle slot="heading" title={heading} class="max-w-[13ch] font-semibold text-display" />
+    <Glass slot="actions" class="w-fit max-w-full rounded-card p-2 shadow-none">
+      <CopyRow value={installCommand} copy="icon" class="rounded-card-inner border-0" />
+    </Glass>
+    <div slot="actions" class="flex flex-wrap gap-3">
+      <Button href="/docs/getting-started/quick-start/" variant="foreground" size="lg">Quick start</Button>
+      <Button href={repo} target="_blank" rel="noopener" variant="glass-dark" size="lg">GitHub</Button>
+    </div>
+    <div slot="note" class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+      <HeroNote>Rust</HeroNote>
+      <HeroNote>MIT</HeroNote>
+      <HeroNote><a href="/changelog/" class="underline underline-offset-4">v{latestVersion}</a></HeroNote>
+    </div>
+    <LifeWindows slot="aside" />
+    <LifeTimeline slot="below" />
+  </HeroShell>
+
+  <Section id="policies" title="Choose how long data stays fresh" more={{ label: "Caching guide", href: "/docs/guides/caching/" }}>
+    <Policies />
+  </Section>
+
+  <Section id="code" title="The code in your view">
+    <Snippets />
+  </Section>
+
+  <Section id="defaults" title="What happens if you set nothing">
+    <Defaults />
+  </Section>
+
+  <Section id="start" band="orange" title="Write your first query">
+    <div class="flex flex-wrap gap-3">
+      <Button href="/docs/getting-started/installation/" size="lg">Installation</Button>
+      <Button href="/docs/advanced/comparison/" variant="outline" size="lg">Compare with cx.spawn</Button>
+    </div>
+  </Section>
 </Site>
