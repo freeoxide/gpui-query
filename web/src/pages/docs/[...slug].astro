@@ -33,6 +33,7 @@ const trail = [{ name: "Docs", url: "/docs/" }, ...(page.slug ? [{ name: page.ti
   page={page}
   toc={docsTocFromMarkdown(entry.body ?? "", site.lang)}
   path={path}
+  trail={entry.data.group ? [{ label: entry.data.group }] : []}
   meta={{
     title: headTitle(page.title),
     image: { src: ogPathFor(path), ...OG_SIZE, alt: page.title },
