@@ -40,27 +40,29 @@ const policies: { code: string; use: string; parts: { tone: Tone; label: string;
 ];
 ---
 
-<div class="grid gap-x-12 gap-y-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-y-6">
-  <p class="text-sm text-muted-foreground">Time since the data was loaded</p>
-  <div class="grid grid-cols-4 text-sm text-muted-foreground tabular-nums">
-    {ticks.map((tick) => <span class="border-s border-foreground/40 ps-2">{tick} s</span>)}
+<div class="flex flex-col gap-8">
+  <div class="flex flex-col gap-3">
+    <p class="text-sm text-muted-foreground">Time since the data was loaded</p>
+    <div class="grid grid-cols-4 text-sm text-muted-foreground tabular-nums">
+      {ticks.map((tick) => <span class="border-s border-foreground/40 ps-2">{tick} s</span>)}
+    </div>
   </div>
   {
     policies.map(({ code, use, parts }) => (
-      <>
-        <div class="flex min-w-0 flex-col justify-center gap-1 max-lg:mt-6">
+      <div class="flex flex-col gap-3">
+        <div class="flex min-w-0 flex-col gap-1">
           <h3 class="font-mono text-sm font-medium break-words">{code}</h3>
           <p class="text-sm text-muted-foreground">{use}</p>
         </div>
-        <ol class="flex min-h-20 text-sm">
+        <ol class="flex min-h-16 text-sm">
           {parts.map(({ tone, label, detail, ms }) => (
-            <li style={`flex: ${ms} 0 0`} class={cn("flex min-w-0 flex-col justify-center rounded-chip p-2 lg:px-4", tones[tone])}>
+            <li style={`width: ${(ms / axisMs) * 100}%`} class={cn("flex min-w-0 flex-col justify-center rounded-chip p-2 md:px-4 md:py-3", tones[tone])}>
               <span class="font-medium">{label}</span>
               <span class="max-sm:text-xs">{detail}</span>
             </li>
           ))}
         </ol>
-      </>
+      </div>
     ))
   }
 </div>

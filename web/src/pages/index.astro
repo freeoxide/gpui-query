@@ -38,7 +38,7 @@ const { title, heading, description } = pageMeta.home;
   rhythm="landing"
   mainClassName="py-0 md:py-0"
 >
-  <HeroShell asideSize="wide" class="dark group/life py-8 text-foreground lg:pb-24">
+  <HeroShell data-pagefind-body asideSize="wide" class="dark group/life py-8 text-foreground lg:pb-24">
     <Fragment slot="stage">
       <ShaderMaterial preset="copper-sweep" rendering="live" animated={false} controls={false} loading="eager" fetchpriority="high" class="absolute inset-0" />
       <div aria-hidden="true" class="absolute inset-0 bg-background/50"></div>
@@ -60,7 +60,7 @@ const { title, heading, description } = pageMeta.home;
     <LifeTimeline slot="below" />
   </HeroShell>
 
-  <Section id="policies" title="Choose how long data stays fresh" more={{ label: "Caching guide", href: "/docs/guides/caching/" }}>
+  <Section data-pagefind-body id="policies" title="Choose how long data stays fresh" more={{ label: "Caching guide", href: "/docs/guides/caching/" }}>
     <Policies />
   </Section>
 
@@ -68,7 +68,7 @@ const { title, heading, description } = pageMeta.home;
     <Snippets />
   </Section>
 
-  <Section id="defaults" title="What happens if you set nothing">
+  <Section data-pagefind-body id="defaults" title="What happens if you set nothing">
     <Defaults />
   </Section>
 
