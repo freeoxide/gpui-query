@@ -96,7 +96,7 @@ impl gpui::Render for TodosView {
             }
             gpui_query::QueryStatus::Success
             | gpui_query::QueryStatus::LoadingWithData => {
-                // LoadingWithData: a refetch is running, the old list stays visible.
+                // LoadingWithData keeps the old list during a refetch.
                 let list = r.data().cloned().unwrap_or_default();
                 gpui::div().children(
                     list.into_iter().map(|t| gpui::div().child(t.title)),
