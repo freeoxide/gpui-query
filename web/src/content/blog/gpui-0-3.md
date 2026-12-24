@@ -3,6 +3,7 @@ title: "gpui-query on gpui 0.3"
 description: "GPUI 0.3.0 is out on crates.io. App startup moved to gpui_platform, async context calls return plain values, and gpui-query follows with its next release."
 date: "2026-12-16"
 category: Releases
+art: window
 author: "hmziqrs"
 tags:
   - gpui

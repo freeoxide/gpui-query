@@ -44,6 +44,7 @@ export const notFoundPage = standardNotFoundPage(
         meta: "",
         href: "/docs/getting-started/quick-start/",
       },
+      { title: "Queries", dek: "Look up use_query and its options", meta: "", href: "/docs/api/queries/" },
       { title: "Caching", dek: "Choose how long data stays fresh", meta: "", href: "/docs/guides/caching/" },
     ],
   },

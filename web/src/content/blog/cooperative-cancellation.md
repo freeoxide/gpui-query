@@ -3,6 +3,7 @@ title: "Cooperative cancellation in gpui-query"
 description: "What QuerySignal is, why cancellation in Rust has to be cooperative, and where your fetchers should check the flag so abandoned queries stop early."
 date: "2026-04-08"
 category: Concurrency
+art: request
 author: "hmziqrs"
 tags:
   - gpui

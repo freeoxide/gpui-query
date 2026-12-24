@@ -3,6 +3,7 @@ title: "Cache policies, explained"
 description: "When to reach for NoCache, Ttl, or StaleWhileRevalidate in gpui-query, and how each CachePolicy variant interacts with retries, observers, and persistence."
 date: "2026-05-02"
 category: Caching
+art: database
 author: "hmziqrs"
 tags:
   - gpui

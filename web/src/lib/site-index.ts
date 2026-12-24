@@ -28,7 +28,7 @@ export async function postItem({ id, data, body = "" }: CollectionEntry<"blog">)
     tags: data.tags,
     href: site.link(`/blog/${id}`),
     minutes,
-    art: artFor(id),
+    art: data.art ?? artFor(id),
   };
 }
 
