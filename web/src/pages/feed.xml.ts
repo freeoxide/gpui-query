@@ -1,7 +1,7 @@
 import { feedItems, rssFeed } from "@hmziqrs/brand-core/feed";
 import type { APIRoute } from "astro";
-import { siteIndex } from "../lib/site-index";
-import site from "../site";
+import { siteIndex } from "#src/lib/site-index";
+import site from "#src/site";
 
 export const GET: APIRoute = async () => {
   const channel = {

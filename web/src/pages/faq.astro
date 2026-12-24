@@ -1,31 +1,30 @@
 ---
-import FaqPage from "#brand/blocks/content/faq-page.astro";
 import { faqPage } from "@hmziqrs/brand-core/structured-data";
-import Site from "../layouts/Site.astro";
-import { faqEntries, faqs } from "../lib/faq";
-import { pageMeta } from "../lib/page-meta";
-import site from "../site";
+import FaqPage from "#brand/blocks/content/faq-page.astro";
+import Site from "#src/layouts/Site.astro";
+import { faqEntries, faqs } from "#src/lib/faq";
+import { headTitle, pageMeta } from "#src/lib/page-meta";
+import site, { repo } from "#src/site";
 
 const { title, description } = pageMeta.faq;
 const intro = {
-  reviewed: "2026-10-07",
-  title: ["Frequently Asked ", "Questions"] as [string, string],
-  lede: "Common questions about gpui-query, grouped by topic.",
+  reviewed: "2026-12-24",
+  title: ["Questions about ", "gpui-query"] as [string, string],
   close: {
-    title: "Ask on GitHub.",
-    line: "If the answer is not here, open an issue on GitHub.",
-    primary: { label: "Open an Issue", href: `${site.github}/issues` },
-    secondary: { label: "Read the Docs", href: site.link("/docs") },
+    title: "Is your question missing?",
+    primary: { label: "Open an issue", href: `${repo}/issues` },
+    secondary: { label: "Read the docs", href: site.link("/docs") },
   },
 };
 ---
 
 <Site
   head={{
-    title: `${title} - gpui-query`,
+    title: headTitle(title),
     description,
     structuredData: faqPage({ url: `${site.url}/faq/`, faqs }),
   }}
+  rhythm="flush"
 >
-  <FaqPage data={{ intro, entries: faqEntries }} class="pt-16 pb-24 md:pt-24 md:pb-32" />
+  <FaqPage data={{ intro, entries: faqEntries }} />
 </Site>

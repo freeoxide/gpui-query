@@ -1,22 +1,2 @@
 @import "tailwindcss";
 @import "#brand/styles/index.css";
-
-@layer components {
-  [data-slot="prose"] :not(pre) > code {
-    overflow-wrap: anywhere;
-  }
-
-  [data-slot="alert"] > * {
-    min-width: 0;
-  }
-
-  [data-slot="prose"] .heading-anchor {
-    margin-inline-start: 0.5rem;
-    font-weight: var(--font-weight-normal);
-    color: var(--muted-foreground);
-  }
-
-  [data-slot="prose"] .heading-anchor:hover {
-    color: var(--primary);
-  }
-}

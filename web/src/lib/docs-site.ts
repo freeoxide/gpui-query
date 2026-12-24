@@ -1,12 +1,18 @@
-import { docsSiteFromEntries, type DocsSiteData } from "@hmziqrs/brand-core/docs-reference";
 import { getCollection } from "astro:content";
-import site from "../site";
+import {
+  docsForLocale,
+  docsSearchItems,
+  docsSiteFromEntries,
+  type DocsSearchItem,
+  type DocsSiteData,
+} from "@hmziqrs/brand-core/docs-reference";
+import site from "#src/site";
 
-export const docsPath = (id: string): string => (id === "index" ? "/docs/" : `/docs/${id}/`);
+export const docsPath = (id: string): string => (id === "index" || id === "" ? "/docs/" : `/docs/${id}/`);
 
-async function buildDocsSite(): Promise<DocsSiteData> {
+async function build(): Promise<DocsSiteData> {
   const entries = await getCollection("docs");
-  const docs = docsSiteFromEntries(
+  return docsSiteFromEntries(
     entries.map(({ id, data }) => ({
       id,
       locale: site.lang,
@@ -17,23 +23,24 @@ async function buildDocsSite(): Promise<DocsSiteData> {
     {
       product: site.name,
       base: site.url,
-      github: site.github ?? site.url,
+      github: site.github ?? "",
       branch: "master",
       contentDir: "web/src/content/docs",
       locales: [site.lang],
+      trailingSlash: site.trailingSlash,
     },
   );
-  // why: the kit's sidebar marks a menu link with an empty slug as external, and docsHref() resolves "index" to the docs root.
-  const menu = docs.menu.map((group) => ({
-    ...group,
-    pages: group.pages.map((link) => (link.slug === "" ? { ...link, slug: "index" } : link)),
-  }));
-  return { ...docs, menu, menus: { [site.lang]: menu } };
 }
 
 let cached: Promise<DocsSiteData> | undefined;
 
 export function docsSite(): Promise<DocsSiteData> {
-  cached ??= buildDocsSite();
+  cached ??= build();
   return cached;
+}
+
+export async function searchItems(): Promise<DocsSearchItem[]> {
+  const { order, pages } = docsForLocale(await docsSite(), site.lang);
+  const ordered = order.flatMap((slug) => pages[slug] ?? []);
+  return docsSearchItems(ordered, site.lang, ({ slug }) => docsPath(slug));
 }

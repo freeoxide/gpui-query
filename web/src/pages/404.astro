@@ -1,16 +1,18 @@
 ---
 import NotFoundPage from "#brand/blocks/content/not-found-page.astro";
-import Site from "../layouts/Site.astro";
-import site from "../site";
+import Site from "#src/layouts/Site.astro";
+import { headTitle, notFoundPage } from "#src/lib/page-meta";
+import site from "#src/site";
 ---
 
-<Site head={{ title: "Page not found - gpui-query", noindex: true }}>
-  <NotFoundPage
-    data={{
-      title: "Page not found",
-      lede: "The page you are looking for does not exist or has been moved.",
-      home: { label: "Go Home", href: site.link("/") },
-      docs: { label: "Documentation", href: site.link("/docs") },
-    }}
-  />
+<Site
+  head={{
+    title: headTitle(notFoundPage.title),
+    description: "This page does not exist on gpui-query.",
+    canonical: false,
+    noindex: true,
+    image: site.og.image,
+  }}
+>
+  <NotFoundPage data={notFoundPage} />
 </Site>

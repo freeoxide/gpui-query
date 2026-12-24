@@ -1,13 +1,14 @@
 import { parseMarkdown } from "@hmziqrs/brand-core/markdown/extract";
+import { artFor } from "@hmziqrs/brand-core/motion/line-art";
 import type { SiteEntry } from "@hmziqrs/brand-core/site-index";
 import type { PostItem } from "@hmziqrs/brand-core/vocabulary";
 import { getCollection, render, type CollectionEntry } from "astro:content";
-import site from "../site";
-import { docsPath } from "./docs-site";
-import { faqBody } from "./faq";
-import { legalBody, legalPages } from "./legal";
-import { pageMeta } from "./page-meta";
-import { changelogBody } from "./release";
+import site from "#src/site";
+import { docsPath } from "#src/lib/docs-site";
+import { faqBody } from "#src/lib/faq";
+import { legalBody, legalPages } from "#src/lib/legal";
+import { pageMeta } from "#src/lib/page-meta";
+import { changelogBody } from "#src/lib/release";
 
 const LOCALES = [site.lang];
 
@@ -27,6 +28,7 @@ export async function postItem({ id, data, body = "" }: CollectionEntry<"blog">)
     tags: data.tags,
     href: site.link(`/blog/${id}`),
     minutes,
+    art: artFor(id),
   };
 }
 

@@ -1,28 +1,23 @@
 ---
-import "../styles/app.css";
-import SiteLayout from "#brand/blocks/site/site-layout.astro";
-import { ogPathFor } from "@hmziqrs/brand-core/og";
-import type { SiteHeadProps } from "@hmziqrs/brand-core/props";
+import "#src/styles/app.css";
+import type { SiteLayoutProps } from "@hmziqrs/brand-core/props";
+import { OG_SIZE, ogPathFor } from "@hmziqrs/brand-core/og";
 import { twinPath } from "@hmziqrs/brand-core/site-index";
-import SiteFoot from "../components/site-foot.astro";
-import SiteNav from "../components/site-nav.astro";
+import DocsSearch from "#brand/blocks/content/docs-search.astro";
+import SiteLayout from "#brand/blocks/site/site-layout.astro";
+import { searchItems } from "#src/lib/docs-site";
+import { footer } from "#src/lib/release";
+import site from "#src/site";
 
-interface Props {
-  head: SiteHeadProps & { title: string };
-}
+type Props = Pick<SiteLayoutProps, "head" | "rhythm" | "mainClassName">;
 
-const { head } = Astro.props;
+const { head, rhythm = "page", mainClassName } = Astro.props;
 const path = Astro.url.pathname;
-const generated = head.noindex
-  ? {}
-  : {
-      image: { src: ogPathFor(path), width: 1200, height: 630, alt: head.title },
-      twins: { md: twinPath(path, ".md"), txt: twinPath(path, ".txt") },
-    };
+const image = head?.image ?? { src: ogPathFor(path), ...OG_SIZE, alt: head?.title ?? site.name };
+const twins = head?.noindex ? undefined : { md: twinPath(path, ".md"), txt: twinPath(path, ".txt") };
 ---
 
-<SiteLayout head={{ ...generated, ...head }} rhythm="flush">
-  <SiteNav slot="header" />
+<SiteLayout head={{ twins, ...head, image }} rhythm={rhythm} mainClassName={mainClassName} footer={footer}>
+  <DocsSearch slot="nav-end" items={await searchItems()} />
   <slot />
-  <SiteFoot slot="footer" />
 </SiteLayout>

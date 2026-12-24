@@ -1,18 +1,19 @@
 ---
-import ReleaseTimelinePage from "#brand/blocks/content/release-timeline-page.astro";
 import { changelogPage } from "@hmziqrs/brand-core/changelog";
 import { softwareApplication } from "@hmziqrs/brand-core/structured-data";
-import Site from "../layouts/Site.astro";
-import { pageMeta } from "../lib/page-meta";
-import { changelog, latest } from "../lib/release";
-import site from "../site";
+import ReleaseTimelinePage from "#brand/blocks/content/release-timeline-page.astro";
+import SitePage from "#brand/blocks/site/site-page.astro";
+import Site from "#src/layouts/Site.astro";
+import { headTitle, pageMeta } from "#src/lib/page-meta";
+import { changelog, latestVersion } from "#src/lib/release";
+import site from "#src/site";
 
-const { title, subtitle, description } = pageMeta.changelog;
+const { title, description } = pageMeta.changelog;
 ---
 
 <Site
   head={{
-    title: `${title} - gpui-query`,
+    title: headTitle(title),
     description,
     structuredData: softwareApplication({
       name: site.name,
@@ -20,20 +21,11 @@ const { title, subtitle, description } = pageMeta.changelog;
       description,
       applicationCategory: "DeveloperApplication",
       operatingSystem: "Cross-platform",
-      softwareVersion: latest?.v,
+      softwareVersion: latestVersion,
     }),
   }}
 >
-  <div data-pagefind-body>
-    <ReleaseTimelinePage
-      {...changelogPage(changelog)}
-      title={title}
-      lede={subtitle}
-      links={[
-        { label: "Migrating from v1 to v2", href: site.link("/docs/advanced/migration") },
-        { label: "Getting Started", href: site.link("/docs/getting-started/installation") },
-        { label: "Queries", href: site.link("/docs/api/queries") },
-      ]}
-    />
-  </div>
+  <SitePage title={title} data-pagefind-body>
+    <ReleaseTimelinePage {...changelogPage(changelog)} bare anchors />
+  </SitePage>
 </Site>

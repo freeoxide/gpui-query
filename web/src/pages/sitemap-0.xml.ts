@@ -1,7 +1,7 @@
 import { localizedSitemap } from "@hmziqrs/brand-core/i18n/routing";
 import type { APIRoute } from "astro";
-import { siteIndex } from "../lib/site-index";
-import site from "../site";
+import { siteIndex } from "#src/lib/site-index";
+import site from "#src/site";
 
 export const GET: APIRoute = async () => {
   const pages = (await siteIndex()).map(({ path, locales, date, updated }) => {

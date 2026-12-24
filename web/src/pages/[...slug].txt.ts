@@ -1,7 +1,7 @@
 import { pageText, twinEntries, type TwinEntry } from "@hmziqrs/brand-core/twins";
 import type { APIRoute, GetStaticPaths } from "astro";
-import { siteIndex } from "../lib/site-index";
-import site from "../site";
+import { siteIndex } from "#src/lib/site-index";
+import site from "#src/site";
 
 export const getStaticPaths = (async () =>
   twinEntries(await siteIndex()).map((twin) => ({

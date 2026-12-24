@@ -1,9 +1,0 @@
----
-import SiteFooter from "#brand/components/site-footer.astro";
-import { latest } from "../lib/release";
-import site from "../site";
-
-const status = latest && { label: `v${latest.v}`, href: site.link("/changelog") };
----
-
-<SiteFooter status={status} backdrop="heat" command="cargo add gpui-query" />

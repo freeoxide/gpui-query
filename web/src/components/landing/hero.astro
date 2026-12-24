@@ -3,14 +3,14 @@ import ProductHero from "#brand/blocks/sections/product-hero.astro";
 import Button from "#brand/starwind/button/Button.astro";
 import BrandIcon from "#brand/components/brand-icon.astro";
 import { ArrowRight } from "@lucide/astro";
-import { heroTitle } from "../../lib/page-meta";
+import { pageMeta } from "#src/lib/page-meta";
 import QuerySchematic from "./query-schematic.astro";
 ---
 
 <ProductHero
   data-hero
-  title={heroTitle}
-  accent="One path."
+  title={pageMeta.home.heading}
+  accent="GPUI apps"
   lede="gpui-query wires network, cache, retry, and revalidation into one small API for GPUI applications."
   install="cargo add gpui-query"
 >

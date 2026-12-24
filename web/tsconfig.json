@@ -5,7 +5,9 @@
   "compilerOptions": {
     "types": ["bun-types"],
     "paths": {
-      "$paraglide/*": ["./src/paraglide/*"]
+      "$paraglide/*": ["./src/paraglide/*"],
+      "#src/*": ["./src/*"],
+      "#root/*": ["./*"]
     }
   }
 }
