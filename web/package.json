@@ -7,10 +7,12 @@
   },
   "scripts": {
     "dev": "astro dev --port 3000",
-    "build": "rm -rf dist && node scripts/generate-og-images.ts && astro build && npx pagefind --site dist/client && node scripts/generate-llms-txt.ts --output dist/client && node scripts/generate-page-alts.ts --output dist/client",
+    "build": "rm -rf dist && node scripts/generate-og-images.ts && astro build && bunx --no-install pagefind --site dist/client && node scripts/generate-llms-txt.ts --output dist/client && node scripts/generate-page-alts.ts --output dist/client",
     "preview": "astro preview",
     "og": "node scripts/generate-og-images.ts",
-    "deploy": "bun run build && npx wrangler pages deploy dist/client --project-name=gpui-query"
+    "deploy": "bun run build && cf deploy ./dist/client",
+    "deploy:preview": "bun run build && cf previews deploy ./dist/client",
+    "deploy:dry": "bun run build && cf deploy ./dist/client --dry-run"
   },
   "dependencies": {
     "@astrojs/mdx": "^7.0.2",
@@ -26,11 +28,11 @@
     "@tailwindcss/typography": "^0.5.16",
     "@tailwindcss/vite": "^4.1.18",
     "@types/node": "^22.10.2",
+    "cf": "1.1.0",
     "pagefind": "^1.5.2",
     "sharp": "^0.34.0",
     "tailwindcss": "^4.1.18",
-    "typescript": "^6.0.0",
-    "wrangler": "^4.70.0"
+    "typescript": "^6.0.0"
   },
   "packageManager": "bun@1.3.14"
 }
