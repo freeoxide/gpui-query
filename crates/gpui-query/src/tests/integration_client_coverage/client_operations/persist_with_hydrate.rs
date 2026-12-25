@@ -1634,7 +1634,7 @@ fn load_persisted_pending_allows_concurrent_update_global_then_hydrate_with_snap
         });
     });
 
-    let mut load = Box::pin(load_persisted(&persister));
+    let mut load = std::pin::pin!(load_persisted(&persister));
     let mut poll_cx = std::task::Context::from_waker(Waker::noop());
     assert!(
         matches!(load.as_mut().poll(&mut poll_cx), Poll::Pending),
@@ -1708,7 +1708,7 @@ fn hydrate_with_snapshot_uses_deserializer_registered_during_load(cx: &mut TestA
         })
     });
 
-    let mut load = Box::pin(load_persisted(&persister));
+    let mut load = std::pin::pin!(load_persisted(&persister));
     let mut poll_cx = std::task::Context::from_waker(Waker::noop());
     assert!(
         matches!(load.as_mut().poll(&mut poll_cx), Poll::Pending),
