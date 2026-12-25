@@ -1,7 +1,7 @@
 # Website (Astro + Starlight)
 
 This is the gpui-query website: a static Astro + Starlight site deployed to
-Cloudflare Pages. The migration from TanStack Start + Docusaurus is complete:
+Cloudflare Workers as static assets (`cloudflare.config.ts`). The migration from TanStack Start + Docusaurus is complete:
 do **not** reintroduce Vite+, TanStack Start, or Docusaurus.
 
 ## Commands (run from `web/`)
@@ -11,6 +11,8 @@ do **not** reintroduce Vite+, TanStack Start, or Docusaurus.
 - `bun run build` — full production build: OG images → `astro build` → Pagefind
   index → `llms.txt` / `.md` alternatives. Output is `dist/client/`.
 - `bun run preview` — serve the built site.
+- `bun run deploy` / `deploy:preview` / `deploy:dry` — build, then `cf` deploy,
+  Worker Preview, or dry run. `cf` needs Node 22.23 or newer.
 
 ## Layout
 
@@ -24,7 +26,8 @@ do **not** reintroduce Vite+, TanStack Start, or Docusaurus.
 
 ## Conventions
 
-- Canonical URLs are no-trailing-slash; `build.format: "directory"` with `trailingSlash: "ignore"` keeps output in directories so both `/docs` and `/docs/` serve.
+- `build.format: "directory"` keeps output in directories; pages are served with a
+  trailing slash and the slashless form redirects there.
 - Shared design tokens live in `../shared/tokens.css` — consume them, don't
   recolor.
 - Docs internal links must sit under `/docs/**` (root-absolute `/api/...` links

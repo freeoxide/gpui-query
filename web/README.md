@@ -3,7 +3,7 @@
 Marketing site, blog, and Starlight documentation for
 [gpui-query](https://github.com/freeoxide/gpui-query), built with
 [Astro](https://astro.build) + [Starlight](https://starlight.astro.build).
-Static output deployed to Cloudflare Pages.
+Static output deployed to Cloudflare Workers as static assets.
 
 ## Stack
 
@@ -22,7 +22,9 @@ bun install          # install deps
 bun run dev          # astro dev server on :3000
 bun run build        # og images → astro build → pagefind → llms.txt/.md alts
 bun run preview      # preview the built site
-bun run deploy       # build + deploy dist/client to Cloudflare Pages
+bun run deploy       # build + deploy dist/client with cf (Node 22.23+)
+bun run deploy:preview # build + upload a Worker Preview
+bun run deploy:dry     # build + validate the deploy without uploading
 ```
 
 ## Structure
@@ -39,7 +41,5 @@ bun run deploy       # build + deploy dist/client to Cloudflare Pages
 
 ## URLs
 
-Canonical URLs have no trailing slash (e.g. `/blog`, `/docs/api/queries`).
-`build.format: "directory"` with `trailingSlash: "ignore"` serves both `/docs`
-and `/docs/` without redirects; the `Head.astro` override normalizes
-canonical/OG URLs.
+Pages are served with a trailing slash (e.g. `/blog/`, `/docs/api/queries/`);
+the slashless form redirects there. The sitemap lists the trailing-slash form.

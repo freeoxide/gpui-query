@@ -9,12 +9,7 @@ import tailwindcss from "@tailwindcss/vite";
 //
 //   - output: static (no SSR Worker — there is no server/API surface today)
 //   - trailingSlash: "ignore" + build.format: "directory" → directory output
-//     (foo/index.html) so BOTH /docs/ and /docs resolve on Cloudflare Pages
-//     (ignore matches either variant; Pages serves the directory index), and
-//     the canonical URL stays /docs/ via Astro.url. "never"/"file" forbade
-//     /docs/ entirely (hard 404 in dev AND prod) and broke the sidebar's own
-//     /docs/ link; "always" would symmetrically 404 the no-slash internal
-//     links the .mdx bodies use — only "ignore" serves both without rewrites.
+//     (foo/index.html), served at /docs/ with /docs redirecting there
 //   - outDir: dist/client stays the deploy directory
 //   - docs served at /docs/** by nesting Starlight content under
 //     src/content/docs/docs/** (Starlight-at-a-subpath); do NOT set base:"/docs"
