@@ -7,11 +7,6 @@
 // node_modules/@astrojs/starlight/utils/canonical.ts — `formatCanonical()`
 // returns the href unchanged for file format — and utils/head.ts builds it
 // from `context.url.pathname`, which includes `.html` for file-format pages.
-//
-// The site serves these pages at the extensionless URL (Cloudflare Pages
-// `auto-trailing-slash`), and `@astrojs/sitemap` already advertises the
-// extensionless form. Stripping `.html` from just `canonical` and `og:url`
-// keeps the head consistent with the sitemap and the rest of the site.
 
 const head = Astro.locals.starlightRoute.head.map((entry) => {
 	const attrs = entry.attrs ?? {};

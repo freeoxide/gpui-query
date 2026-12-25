@@ -326,8 +326,9 @@ jobs:
         env:
           CLOUDFLARE_INCLUDE_PROCESS_ENV: "true"
 
-      - name: Deploy to Cloudflare Pages
-        run: npx wrangler pages deploy dist/client --project-name=gpui-query --branch=master
+      - name: Deploy to Cloudflare Workers
+        run: bunx --no-install cf deploy ./dist/client
         env:
+          CF_SEND_TELEMETRY: "false"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
