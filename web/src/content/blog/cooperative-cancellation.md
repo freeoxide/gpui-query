@@ -37,7 +37,7 @@ assert!(signal.is_cancelled());
 assert!(clone.is_cancelled());
 ```
 
-Both the store and the load use `Ordering::SeqCst`, so cancellation is observable across threads without a lock. The type is deliberately not serializable. A cancellation flag has no meaningful persisted form, so it doesn't get one.
+The store uses `Ordering::Release` and the load uses `Ordering::Acquire`, so cancellation is observable across threads without a lock. The type is deliberately not serializable. A cancellation flag has no meaningful persisted form, so it doesn't get one.
 
 ## Why cooperative rather than preemptive
 

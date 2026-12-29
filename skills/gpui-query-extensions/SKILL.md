@@ -126,7 +126,7 @@ impl QueryClient {
 |---|---|---|
 | `filter` | `PersistFilter` | `PersistFilter::All` |
 | `max_age` | `std::time::Duration` | `Duration::from_secs(24 * 60 * 60)` (24h); entries older than this at save time are skipped |
-| `debounce` | `std::time::Duration` | `Duration::from_millis(500)`; `Duration::ZERO` disables the timer window (saves still run at most one per debounce window) |
+| `debounce` | `std::time::Duration` | `Duration::from_millis(500)`; `Duration::ZERO` skips the delay |
 
 ```rust
 #[derive(Clone, Debug)]
@@ -154,7 +154,7 @@ pub async fn hydrate<P: Persister>(
 ) -> Result<PersistSnapshot, PersistError>;
 ```
 
-Loads the snapshot, double-checks `version == PERSIST_VERSION` (returns `VersionMismatch` otherwise), then for **every** registered deserializer walks **every** entry and lets the step decode + prime it. Returns the loaded snapshot so you can inspect entries or prime types with no registered deserializer.
+Loads the snapshot, double-checks `version == PERSIST_VERSION` (returns `VersionMismatch` otherwise), then gives each entry to the registered deserializers in order and stops at the first that decodes it. Returns the loaded snapshot so you can inspect entries or prime types with no registered deserializer.
 
 `hydrate` holds `&mut QueryClient` and `&mut App` across the load await, so other `update_global` leases wait until loading finishes. Inside a running app, prefer the split pair: load with no borrow held, then apply in a short lease. `hydrate` still exists and delegates over the pair, so it stays fine before the client becomes a global.
 

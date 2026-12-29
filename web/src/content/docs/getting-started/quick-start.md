@@ -118,8 +118,6 @@ Useful predicates on the resource:
 - `r.is_pending()`: true when there is no data yet (`Idle`, or the first load in progress).
 - `r.data()` / `r.error()`: `Option<&T>` / `Option<&E>`, borrowed for the duration of the read.
 
-That is the whole query loop: define a fetcher, subscribe with `use_query`, branch on status, render. gpui-query handles caching, deduplication, and re-rendering on every status transition.
-
 ## A tiny mutation
 
 Mutations are imperative: you trigger them on demand (a button, a form submit). `use_mutation` creates a `MutationResource<V, T, E>` entity: `V` is the variables you pass in, `T` the success result, `E` the error. Trigger it with the `mutate` helper.

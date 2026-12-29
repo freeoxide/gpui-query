@@ -23,7 +23,7 @@ The four variants of `QueryErrorKind` are:
 
 - `Response` for server-side errors (HTTP 4xx/5xx, application-level rejections)
 - `Transport` for network failures, timeouts, DNS errors
-- `Cancelled` for cooperative cancellation (a superseding request under `LatestWins`, a reset, or `cancel_queries`)
+- `Cancelled` for errors you build with `QueryError::cancelled`, such as a fetcher that stops on its signal. The library never creates one
 - `Unknown` for anything that does not fit the above
 
 Each variant has a constructor helper so you do not spell out the kind explicitly:
@@ -103,7 +103,7 @@ The sanitization runs a scan without depending on the `regex` crate. The connect
 When a query fails, the error is stored on the [`QueryResource`](/docs/api/queries/). Read it inside `read_with`:
 
 ```rust
-entity.read_with(cx, |resource| {
+entity.read_with(cx, |resource, _| {
     if let Some(err) = resource.error() {
         // err is &QueryError
         println!("Error: {}", err);
@@ -117,12 +117,12 @@ entity.read_with(cx, |resource| {
 The `error()` method returns `Option<&E>`. It is `Some` whenever the resource is in a failure state. You can also check the kind to branch your UI:
 
 ```rust
-entity.read_with(cx, |resource| {
+entity.read_with(cx, |resource, _| {
     if let Some(err) = resource.error() {
         match err.kind() {
             QueryErrorKind::Transport => show_offline_banner(),
             QueryErrorKind::Response => show_error_panel(err.message()),
-            QueryErrorKind::Cancelled => {} // silent, a new request is already running
+            QueryErrorKind::Cancelled => {}
             QueryErrorKind::Unknown => show_generic_error(),
         }
     }
@@ -135,12 +135,12 @@ entity.read_with(cx, |resource| {
 
 - `Failure` means the query completed with an error. `error()` will return `Some`.
 - `LoadingWithData` means a fetch is in progress while data from an earlier fetch is still available via `data()`. Any fetch that starts with existing data enters this state, typically a refetch or a background revalidation, and the previous error is cleared at that moment, so no prior failure is implied. This is the "show old data while refetching" scenario.
-- `Cancelled` means an explicit `cancel()` was called on the resource with an error attached. A new query with the same key superseding the current one does not produce this state: the resource moves straight into the new request's loading state and the superseded fetch's result is dropped.
+- `Cancelled` means either `cancel_queries` stopped the request, which records no error, or `cancel()` was called on the resource with an error attached. A new query with the same key superseding the current one does not produce this state: the resource moves straight into the new request's loading state and the superseded fetch's result is dropped.
 
 When a refetch fails, gpui-query keeps the last successful data around. You can show it to the user while also surfacing the error:
 
 ```rust
-entity.read_with(cx, |resource| {
+entity.read_with(cx, |resource, _| {
     if resource.error().is_some() && resource.has_data() {
         // The refetch failed, but the previous data is still there
         show_stale_data_warning();
@@ -154,7 +154,7 @@ entity.read_with(cx, |resource| {
 `MutationResource<V, T, E>` tracks errors the same way. After a mutation fails, `status()` returns `MutationStatus::Failure` and `error()` returns the error:
 
 ```rust
-mutation_entity.read_with(cx, |mutation| {
+mutation_entity.read_with(cx, |mutation, _| {
     if mutation.is_failure() {
         if let Some(err) = mutation.error() {
             log::error!("mutation failed: {}", err.sanitized());

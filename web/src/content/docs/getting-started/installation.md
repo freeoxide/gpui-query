@@ -100,8 +100,6 @@ fn example(cx: &gpui::App) {
 }
 ```
 
-That is the entire setup: add the crate, enable `hook`, install a `QueryClient` global. With that in place, the [Quick Start](/docs/getting-started/quick-start/) shows your first end-to-end query.
-
 ## Next steps
 
 - [Quick Start](/docs/getting-started/quick-start/): define a fetcher, call `use_query`, render data.

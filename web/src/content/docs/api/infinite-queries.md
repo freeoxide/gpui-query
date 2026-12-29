@@ -15,10 +15,12 @@ use gpui::{Entity, Subscription};
 
 let (entity, subscription) = use_infinite_query(
     InfiniteQueryOptions::new(QueryKey::from(["feed"])),
-    |last_page| async move {
-        let cursor = last_page.map(|p| p.cursor());
-        let page = fetch_page(cursor).await?;
-        Ok::<_, MyError>((page.items, page.has_more))
+    |last_page: Option<&Feed>| {
+        let cursor = last_page.map(|page| page.cursor());
+        async move {
+            let next = fetch_page(cursor).await?;
+            Ok::<_, MyError>((next.feed, next.has_more))
+        }
     },
     cx,
 );
@@ -26,7 +28,7 @@ let (entity, subscription) = use_infinite_query(
 
 The hook returns two things: an `Entity<InfiniteQueryResource<T, E>>` holding all loaded pages, and a `Subscription` that keeps the observation alive. Drop the subscription and the view stops re-rendering on state changes.
 
-The fetcher closure receives `Option<&T>` (the last page for forward fetches, the first page for backward fetches, or `None` on the initial request). It returns `Result<(T, bool), E>` where the `bool` tells the query whether more pages exist.
+The fetcher closure receives `Option<&T>` (the last page for forward fetches, the first page for backward fetches, or `None` on the initial request). Read the cursor before `async move`, because the future cannot borrow the page. It returns `Result<(T, bool), E>` where the `bool` tells the query whether more pages exist.
 
 On creation, the hook starts an initial fetch if the resource is idle. [QueryClient](/docs/api/query-client/) keeps the pages after the last view closes. A new view reuses them while they are fresh; a stale or failed list starts again from the first page.
 
@@ -42,10 +44,12 @@ impl FeedView {
     fn new(cx: &mut Context<Self>) -> Self {
         let (entity, sub) = use_infinite_query(
             InfiniteQueryOptions::new(QueryKey::from(["feed"])),
-            |last_page| async move {
+            |last_page: Option<&Vec<Post>>| {
                 let cursor = last_page.and_then(|p| p.last().map(|post| post.id));
-                let resp = api::fetch_feed(cursor).await?;
-                Ok((resp.items, resp.has_next))
+                async move {
+                    let resp = api::fetch_feed(cursor).await?;
+                    Ok((resp.items, resp.has_next))
+                }
             },
             cx,
         );
@@ -64,10 +68,12 @@ use gpui_query::fetch_next_page_infinite;
 fn on_scroll_to_bottom(&mut self, cx: &mut Context<Self>) {
     fetch_next_page_infinite(
         &self.feed,
-        |last_page| async move {
+        |last_page| {
             let cursor = last_page.and_then(|p| p.last().map(|post| post.id));
-            let resp = api::fetch_feed(cursor).await?;
-            Ok((resp.items, resp.has_next))
+            async move {
+                let resp = api::fetch_feed(cursor).await?;
+                Ok((resp.items, resp.has_next))
+            }
         },
         cx,
     );
@@ -88,10 +94,12 @@ use gpui_query::fetch_previous_page_infinite;
 fn on_scroll_to_top(&mut self, cx: &mut Context<Self>) {
     fetch_previous_page_infinite(
         &self.feed,
-        |first_page| async move {
+        |first_page| {
             let cursor = first_page.and_then(|p| p.first().map(|post| post.id));
-            let resp = api::fetch_feed_before(cursor).await?;
-            Ok((resp.items, resp.has_prev))
+            async move {
+                let resp = api::fetch_feed_before(cursor).await?;
+                Ok((resp.items, resp.has_prev))
+            }
         },
         cx,
     );
@@ -266,7 +274,7 @@ A typical render method reads the entity and branches on status:
 
 ```rust
 impl Render for FeedView {
-    fn render(&mut self, cx: &mut ViewContext<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.feed.read_with(cx, |resource, _| {
             match resource.status() {
                 QueryStatus::LoadingEmpty => "Loading first page...",

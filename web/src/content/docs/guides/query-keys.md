@@ -46,7 +46,7 @@ assert!(std::sync::Arc::ptr_eq(&key.parts()[0], &cloned.parts()[0]));
 Two methods make hierarchical keys useful:
 
 - `starts_with(prefix)`: `true` when this key begins with `prefix`. This is the primitive the bulk operations use to invalidate a whole subtree.
-- `to_path()`: a `users::42::posts`-style display string for DevTools and logs. The `::` separator avoids ambiguity when a segment itself contains a forward slash.
+- `to_path()`: a `users::42::posts`-style display string for DevTools and logs. Segments are joined with `::`, and any `:` or `\` inside a segment is escaped, so two different keys never share a path.
 
 ```rust
 use gpui_query::QueryKey;

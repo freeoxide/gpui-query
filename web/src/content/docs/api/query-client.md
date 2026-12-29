@@ -44,11 +44,11 @@ fn resource<T, E>(&mut self, key: impl Into<QueryKey>, cx: &mut App) -> Entity<Q
 Get or create a `QueryResource<T, E>` entity for the given key. The key is generic: `&str`, `String`, `[&str; N]`, `Vec<&str>`, `Vec<String>`, and `QueryKey` all convert. If a resource already exists for that key and type pair, it returns the existing entity. Otherwise it creates a new one with the client's default policies.
 
 ```rust
-let client = cx.global_mut::<QueryClient>();
-let user = client.resource::<User, MyError>(
-    QueryKey::from(["users", "42"]),
-    cx,
-);
+use gpui::BorrowAppContext;
+
+let user = cx.update_global::<QueryClient, _>(|client, cx| {
+    client.resource::<User, MyError>(QueryKey::from(["users", "42"]), cx)
+});
 ```
 
 ### `resource_with_policies`
@@ -145,14 +145,10 @@ Set data on a resource without completing a request. The resource is created if 
 Use this for optimistic updates: update the cache immediately, then let the mutation result or a refetch correct it later.
 
 ```rust
-let client = cx.global_mut::<QueryClient>();
-
 // Optimistically add the new user to the list
-client.set_query_data::<Vec<User>, MyError>(
-    users_key.clone(),
-    updated_user_list,
-    cx,
-);
+cx.update_global::<QueryClient, _>(|client, cx| {
+    client.set_query_data::<Vec<User>, MyError>(users_key.clone(), updated_user_list, cx);
+});
 ```
 
 ### Rolling back an optimistic update
@@ -160,13 +156,17 @@ client.set_query_data::<Vec<User>, MyError>(
 `QueryClient` has no dedicated rollback method. Capture the previous value with `get_query_data` (returns `None` when no data is stored) before the optimistic write, then restore it with `set_query_data` if the mutation fails:
 
 ```rust
-let client = cx.global_mut::<QueryClient>();
-let previous = client.get_query_data::<Vec<User>, MyError>(&key, cx);
-client.set_query_data::<Vec<User>, MyError>(key.clone(), optimistic_data, cx);
+let previous = cx.update_global::<QueryClient, _>(|client, cx| {
+    let previous = client.get_query_data::<Vec<User>, MyError>(&key, cx);
+    client.set_query_data::<Vec<User>, MyError>(key.clone(), optimistic_data, cx);
+    previous
+});
 
 // ... later, if the mutation fails ...
 if let Some(previous) = previous {
-    client.set_query_data::<Vec<User>, MyError>(key.clone(), previous, cx);
+    cx.update_global::<QueryClient, _>(|client, cx| {
+        client.set_query_data::<Vec<User>, MyError>(key.clone(), previous, cx);
+    });
 }
 ```
 
@@ -197,19 +197,13 @@ fn invalidate_queries(&mut self, filter: &QueryKeyFilter, cx: &mut App)
 Mark matching resources as stale by clearing their cache freshness. Does not cancel active requests. The next time a stale resource is accessed, it will trigger a refetch.
 
 ```rust
-let client = cx.global_mut::<QueryClient>();
+cx.update_global::<QueryClient, _>(|client, cx| {
+    // Invalidate all user queries
+    client.invalidate_queries(&QueryKeyFilter::Prefix(&QueryKey::from(["users"])), cx);
 
-// Invalidate all user queries
-client.invalidate_queries(
-    &QueryKeyFilter::Prefix(&QueryKey::from(["users"])),
-    cx,
-);
-
-// Invalidate one specific query
-client.invalidate_queries(
-    &QueryKeyFilter::Exact(&QueryKey::from(["users", "42"])),
-    cx,
-);
+    // Invalidate one specific query
+    client.invalidate_queries(&QueryKeyFilter::Exact(&QueryKey::from(["users", "42"])), cx);
+});
 ```
 
 ### `reset_queries`
@@ -239,7 +233,7 @@ client.remove_queries(&QueryKeyFilter::All);
 fn cancel_queries(&mut self, filter: &QueryKeyFilter, cx: &mut App)
 ```
 
-Cancel the in-flight signal of matching loading requests and ignore their late results. No `QueryError::cancelled` error is set; the resource's status and error are left untouched. Use `QueryKeyFilter::Exact(&key)` to cancel a single key.
+Cancel the in-flight signal of matching loading requests and ignore their late results. A query moves to `Cancelled`, keeps its data and records no error. An infinite query returns to `Success` with its pages, or to `Idle` with none. Use `QueryKeyFilter::Exact(&key)` to cancel a single key.
 
 ```rust
 client.cancel_queries(&QueryKeyFilter::Exact(&key), cx);
@@ -280,8 +274,7 @@ Release queries that no view uses and that have outlived their [GC window](/docs
 The same sweep covers mutations: `Loading` ones always survive, `Success` ones for twice the GC time, and `Idle` and `Failure` ones for the GC time, with a floor of 1 second.
 
 ```rust
-let client = cx.global_mut::<QueryClient>();
-client.gc(cx);
+cx.update_global::<QueryClient, _>(|client, cx| client.gc(cx));
 ```
 
 ### `gc_with_time`
@@ -293,12 +286,11 @@ fn gc_with_time(&mut self, now_ms: u64, cx: &App)
 Same sweep with a caller-supplied timestamp, for when you already hold a time value.
 
 ```rust
-let client = cx.global_mut::<QueryClient>();
 let now_ms = std::time::SystemTime::now()
     .duration_since(std::time::UNIX_EPOCH)
     .unwrap()
     .as_millis() as u64;
-client.gc_with_time(now_ms, cx);
+cx.update_global::<QueryClient, _>(|client, cx| client.gc_with_time(now_ms, cx));
 ```
 
 ## Diagnostics

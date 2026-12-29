@@ -157,11 +157,9 @@ The [QueryClient](/docs/api/query-client/) has bulk methods that operate across 
 `invalidate_queries` clears cache freshness on matching resources. The next access to those queries will trigger a refetch. It does not cancel in-flight requests.
 
 ```rust
-let client = cx.global_mut::<QueryClient>();
-client.invalidate_queries(
-    &QueryKeyFilter::Prefix(&QueryKey::from(["users"])),
-    cx,
-);
+cx.update_global::<QueryClient, _>(|client, cx| {
+    client.invalidate_queries(&QueryKeyFilter::Prefix(&QueryKey::from(["users"])), cx);
+});
 ```
 
 This is the standard pattern after a mutation: invalidate the affected query prefix so the next read fetches fresh data.
@@ -187,24 +185,25 @@ Prefix matching is hierarchical. `Prefix(&QueryKey::from(["users"]))` matches `[
 Sometimes you want to update the UI before the server confirms the change. `set_query_data` writes a value directly into the cache, storing the previous value for rollback.
 
 ```rust
-let client = cx.global_mut::<QueryClient>();
-client.set_query_data::<Vec<User>, MyError>(
-    key.clone(),
-    updated_user_list,
-    cx,
-);
+cx.update_global::<QueryClient, _>(|client, cx| {
+    client.set_query_data::<Vec<User>, MyError>(key.clone(), updated_user_list, cx);
+});
 ```
 
 `QueryClient` has no dedicated rollback method. Capture the previous value with `get_query_data` before the optimistic write, then restore it if the mutation fails:
 
 ```rust
-let client = cx.global_mut::<QueryClient>();
-let previous = client.get_query_data::<Vec<User>, MyError>(&key, cx);
-client.set_query_data::<Vec<User>, MyError>(key.clone(), optimistic_data, cx);
+let previous = cx.update_global::<QueryClient, _>(|client, cx| {
+    let previous = client.get_query_data::<Vec<User>, MyError>(&key, cx);
+    client.set_query_data::<Vec<User>, MyError>(key.clone(), optimistic_data, cx);
+    previous
+});
 
 // ... later, if the mutation fails ...
 if let Some(previous) = previous {
-    client.set_query_data::<Vec<User>, MyError>(key.clone(), previous, cx);
+    cx.update_global::<QueryClient, _>(|client, cx| {
+        client.set_query_data::<Vec<User>, MyError>(key.clone(), previous, cx);
+    });
 }
 ```
 
@@ -239,8 +238,7 @@ Values below 1,000 ms count as 1,000 ms, except `0`, which turns retention off: 
 Sweeps run on a timer while the cache holds unused queries, and during normal use of the client. To run one yourself, call `gc`, or `gc_with_time(now_ms, cx)` if you already hold a timestamp:
 
 ```rust
-let client = cx.global_mut::<QueryClient>();
-client.gc(cx);
+cx.update_global::<QueryClient, _>(|client, cx| client.gc(cx));
 ```
 
 Each `(T, E)` type holds at most 10,000 queries. Past that, the oldest unused ones are evicted first.
