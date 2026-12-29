@@ -1,3 +1,13 @@
+[install]
+minimumReleaseAge = 86400
+minimumReleaseAgeExcludes = [
+  "@hmziqrs/brand-core",
+  "@hmziqrs/brand-textures",
+  "@hmziqrs/brand-check",
+  "@hmziqrs/brand-astro",
+  "@hmziqrs/brand-svelte",
+]
+
 [fmt]
 printWidth = 120
 singleQuote = false

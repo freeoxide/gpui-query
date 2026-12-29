@@ -14,7 +14,7 @@ const LOCALES = [site.lang];
 
 export async function blogEntries(): Promise<CollectionEntry<"blog">[]> {
   const entries = await getCollection("blog", (entry) => !entry.data.draft);
-  return entries.sort((a, b) => b.data.date.localeCompare(a.data.date));
+  return entries.sort((a, b) => b.data.date.localeCompare(a.data.date, site.lang));
 }
 
 export async function postItem({ id, data, body = "" }: CollectionEntry<"blog">): Promise<PostItem> {

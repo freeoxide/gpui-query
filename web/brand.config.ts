@@ -12,8 +12,16 @@ export default defineConfig({
     },
     {
       name: "repo",
-      paths: ["astro.config.ts", "brand.config.ts", "cloudflare.config.ts", "test"],
-      rules: ["comments", "suppressions"],
+      paths: ["."],
+      rules: ["suppressions"],
+      enable: ["comments"],
+    },
+    {
+      name: "i18n",
+      paths: ["src"],
+      rules: [],
+      enable: ["messages", "locale-links", "intl", "rtl"],
+      exempt: { "*": ["**/paraglide/**"] },
     },
   ],
 });

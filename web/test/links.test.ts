@@ -1,8 +1,8 @@
 import { parseMarkdown } from "@hmziqrs/brand-core/markdown/extract";
 import { expect, test } from "bun:test";
 import { Glob } from "bun";
-import { faqBody } from "../src/lib/faq";
-import { legalBody, legalPages } from "../src/lib/legal";
+import { faqBody } from "#src/lib/faq";
+import { legalBody, legalPages } from "#src/lib/legal";
 
 const root = new URL("../src/content/", import.meta.url).pathname;
 const files = [...new Glob("{blog,docs}/**/*.md").scanSync(root)];

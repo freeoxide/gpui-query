@@ -1,9 +1,9 @@
 import cachingGuide from "#src/content/docs/guides/caching.md?raw";
-import clientSource from "../../../crates/gpui-query/src/client/mod.rs?raw";
-import bucketSource from "../../../crates/gpui-query/src/client/bucket/types.rs?raw";
-import policySource from "../../../crates/gpui-query/src/core/policy.rs?raw";
-import retrySource from "../../../crates/gpui-query/src/core/retry.rs?raw";
-import optionsSource from "../../../crates/gpui-query/src/hook/options.rs?raw";
+import clientSource from "$repo/crates/gpui-query/src/client/mod.rs?raw";
+import bucketSource from "$repo/crates/gpui-query/src/client/bucket/types.rs?raw";
+import policySource from "$repo/crates/gpui-query/src/core/policy.rs?raw";
+import retrySource from "$repo/crates/gpui-query/src/core/retry.rs?raw";
+import optionsSource from "$repo/crates/gpui-query/src/hook/options.rs?raw";
 
 function read(source: string, pattern: RegExp): number {
   const digits = source.match(pattern)?.[1];
@@ -22,6 +22,6 @@ export const maxPages = read(optionsSource, /max_pages: Some\((\d+)\)/);
 const retryBaseMs = read(retrySource, /const fn new\([\s\S]*?retry_delay_ms: ([\d_]+)/);
 export const retryDelayMs = (attempt: number): number => retryBaseMs * 2 ** attempt;
 
-export const rustNumber = (ms: number): string => ms.toLocaleString("en-US").replaceAll(",", "_");
+export const rustNumber = (ms: number): string => String(ms).replace(/\B(?=(\d{3})+$)/g, "_");
 export const seconds = (ms: number): string => `${ms / 1000}\u00A0s`;
 export const minutes = (ms: number): string => `${ms / 60_000} minutes`;

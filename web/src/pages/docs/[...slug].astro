@@ -38,7 +38,7 @@ const trail = [{ name: "Docs", url: "/docs/" }, ...(page.slug ? [{ name: page.ti
     title: headTitle(page.title),
     image: { src: ogPathFor(path), ...OG_SIZE, alt: page.title },
     twins: { md: twinPath(path, ".md"), txt: twinPath(path, ".txt") },
-    structuredData: docsJsonLd(site, trail),
+    structuredData: docsJsonLd(site, trail, { locale: site.lang, description: page.lede }),
   }}
 >
   <Content />
