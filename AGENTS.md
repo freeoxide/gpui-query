@@ -110,6 +110,6 @@ Binding on every change; violations are review-blocking.
 ## Gotchas
 
 - `Cargo.lock` is NOT committed (library convention; `.gitignore` line 4). Do not `git add` it.
-- macOS builds of the `client`/`hook`/`persist` layers fail without the Metal Toolchain. Run `xcodebuild -downloadComponent MetalToolchain` once. Core-only builds need nothing extra.
+- `gpui_platform` is a dev-dependency with `runtime_shaders` on, so macOS builds do not need the Metal Toolchain. An app that depends on `gpui_platform` without that feature does.
 - `gpui-query-legacy` 0.1.4 is still on crates.io, but its source is no longer in the tree. A patch would start from the `v0.1.4` tag.
 - GPUI is pinned to `gpui = "0.3.0"` on crates.io, with `gpui_platform = "0.3.0"` supplying the platform entry point (`gpui_platform::application()`); 0.2.2's `Application::new()` and `C::Result` context returns are gone.
