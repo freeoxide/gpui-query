@@ -24,6 +24,8 @@ Each layer has a feature flag and includes the ones above it:
 | `hook` | `use_query`, `use_mutation`, `use_infinite_query`, and `use_query_select`. |
 | `persist` | The async `Persister` trait, debounced saves, and restore on cold start. |
 
+Versions up to 0.3.1 build against gpui 0.2.2, where an app starts with `Application::new().run(...)`. Later versions use gpui 0.3 and start through `gpui_platform`, as the examples here do.
+
 For the state machine without GPUI:
 
 ```toml

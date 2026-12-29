@@ -23,7 +23,7 @@ gpui-query = "0.3.1"
 ```
 
 > [!NOTE]
-> `gpui-query` depends on `gpui` 0.3.0 (client tier and above). It does not ship `gpui` itself, so your app lists `gpui = "0.3"` and `gpui_platform = "0.3"` in its own `Cargo.toml`, and gpui-query links against that same gpui version. App startup goes through `gpui_platform::application()`. See [gpui-query on gpui 0.3](/blog/gpui-0-3/) for what else moved.
+> Versions up to 0.3.1 build against `gpui` 0.2.2, where an app starts with `Application::new().run(...)`. Later versions use `gpui` 0.3: your app lists `gpui = "0.3"` and `gpui_platform = "0.3"` in its own `Cargo.toml` and starts through `gpui_platform::application()`. The `core` layer has no gpui dependency. See [gpui-query on gpui 0.3](/blog/gpui-0-3/) for what else moved.
 
 ## Feature flags
 

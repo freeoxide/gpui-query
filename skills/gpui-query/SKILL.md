@@ -17,7 +17,7 @@ Three strictly-additive tiers, glob re-exported at the crate root (`pub use core
 | client (DEFAULT) | `gpui-query = "0.3.1"` | + `QueryClient` GPUI `Global`: type-partitioned buckets, GC, bulk invalidate/cancel/reset/remove, observers, `PreparedFetch`. |
 | hooks | `gpui-query = { version = "0.3.1", features = ["hook"] }` | + `use_query` / `use_mutation` / `use_infinite_query` / `use_query_select`. |
 
-The `client` tier pulls `gpui = "0.3.0"`. App startup goes through `gpui_platform::application()` (gpui 0.3 removed `Application::new()`), and async context calls return plain values instead of `Result`. macOS builds of any tier with GPUI need the Metal Toolchain installed once: `xcodebuild -downloadComponent MetalToolchain` (core-only builds need nothing).
+Versions up to 0.3.1 build against gpui 0.2.2, where an app starts with `Application::new().run(...)`. Later versions pull `gpui = "0.3.0"`: startup goes through `gpui_platform::application()` (gpui 0.3 removed `Application::new()`), and async context calls return plain values instead of `Result`. On macOS, `gpui_platform` needs the Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`) unless its `runtime_shaders` feature is on. Core-only builds need neither.
 
 ## Mental model
 

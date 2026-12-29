@@ -20,6 +20,8 @@ The default feature set includes the `client` layer. To use the declarative view
 gpui-query = { version = "0.3.1", features = ["hook"] }
 ```
 
+Versions up to 0.3.1 build against gpui 0.2.2, where an app starts with `Application::new().run(...)`. Later versions use gpui 0.3 and start through `gpui_platform`, as the examples here do.
+
 If you only want the core state machine without pulling in GPUI:
 
 ```toml

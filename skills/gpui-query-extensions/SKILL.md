@@ -34,7 +34,9 @@ gpui-query-persist = "0.1"
 
 The `persist` feature is `client + hook + dep:serde_json + dep:thiserror`. `gpui-query-persist` hard-depends on `persist + client + hook`. `gpui-query-http`'s `reqwest` feature pulls `reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }`. With `default-features = false`, reqwest drops its own defaults (`default-tls` = native-tls, plus `charset`, `http2`, `macos-system-configuration`) and only rustls TLS is added back. Cookies and gzip/brotli/deflate compression are opt-in reqwest features that were **never** on by default; enable them on your own `reqwest::Client` if you need them.
 
-macOS note: building `client`/`hook`/`persist` needs the Metal Toolchain once (`xcodebuild -downloadComponent MetalToolchain`). `gpui-query-http` (core-only) needs nothing extra.
+The gpui 0.3 lines above are for versions after 0.3.1. Versions up to 0.3.1 build against gpui 0.2.2 and have no `gpui_platform`.
+
+On macOS, `gpui_platform` needs the Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`) unless its `runtime_shaders` feature is on. `gpui-query-http` (core-only) needs neither.
 
 ---
 

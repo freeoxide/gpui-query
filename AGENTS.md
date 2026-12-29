@@ -23,6 +23,7 @@ The public API is glob re-exported at the crate root (`pub use core::*; pub use 
 
 Task runner is `just` (justfile at repo root). Recipes shown with their raw equivalent.
 
+- Every Rust gate CI runs: `just check`.
 - Test everything: `just test` / `cargo test --all-features`.
 - Test one layer: `just test-feature hook` / `cargo test --features "hook"`.
 - Core-only (no GPUI): `cargo test -p gpui-query --no-default-features --features core`.
@@ -35,10 +36,10 @@ Web (Astro 7, bun-managed); run from `web/`:
 
 - `just web-install` / `bun install`.
 - `just web-dev` / `bun run dev`: dev server on port 3000.
-- `just web-build` / `bun run build`: static build to `web/dist/` (`astro build`; the brand() integration writes the Pagefind index).
+- `just web-build` / `bun run build`: static build to `web/dist/` (`astro build`, then `scripts/assemble.ts`; the brand() integration writes the Pagefind index).
 - `just web-preview` / `bun run preview`.
-- `just deploy`: triggers the Deploy Website workflow.
-- Web gates, from `web/`: `bun run lint`, `fmt:check`, `build`, `brand:check`, `i18n:check`, `doctor`, `check-types`, `test`.
+- `just deploy`: triggers the Website workflow, which deploys from `master`.
+- `just web-check`: every web gate (`fmt:check`, `lint`, `brand:check:source`, `i18n:check`, `typecheck`, `test`, `build`, `brand:check`, `doctor`).
 - Website UI and migration work: `brand-ui` and `brand-migrate` skills (in `.agents/skills/`; `.claude/skills` is a symlink to it).
 
 ## Feature matrix
@@ -70,10 +71,13 @@ CHANGELOG-driven. The `CHANGELOG.md` version heading is the source of truth; CI 
 2. `just release x.y.z`: verifies the heading, commits `chore: release vX`, pushes master.
 3. The push triggers `Changelog Release`: tag, GitHub Release, `cargo publish`, and web deploy.
 
-Manual escape hatches: `just publish <tag>` (Publish Crate Manual), `just deploy` (Deploy Website).
+Manual escape hatches: `just publish <tag>` (Publish Crate Manual), `just deploy` (Website).
+
+A push that touches only `CHANGELOG.md` or a crate does not deploy the site: the release workflow does, once crates.io serves the version.
+
 ## Docs site
 
-`web/` is Astro 7 with `@hmziqrs/brand-*` 0.5.4, bun-managed. It deploys as the `gpui-query` Cloudflare Worker (static assets) through the `cf` CLI, from `web/dist`. Docs are Markdown in `web/src/content/docs/`, served at `/docs/**`; site root is the marketing page.
+`web/` is Astro 7 with `@hmziqrs/brand-*` 0.7.0, bun-managed. It deploys as the `gpui-query` Cloudflare Worker (static assets) through the `cf` CLI, from `web/dist`. Docs are Markdown in `web/src/content/docs/`, served at `/docs/**`; site root is the marketing page.
 
 - `llms.txt` and `llms-full.txt` are Astro endpoints in `web/src/pages/`, fed by `web/src/lib/site-index.ts`. Do NOT hand-edit anything under `web/dist/**`.
 - Per-page `.md` and `.txt` alternates (one per public page: append the extension to any URL, e.g. `/docs/guides/caching.md`; root → `/index.{md,txt}`, docs index → `/docs.{md,txt}`) come from the `[...slug].md.ts` and `[...slug].txt.ts` endpoints, and each HTML page advertises them via `<link rel="alternate">`. They run ~80-90% smaller than the HTML.

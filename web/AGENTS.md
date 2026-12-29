@@ -1,16 +1,16 @@
 # Website
 
-Marketing site, blog, and docs for gpui-query. Astro 7 static output on `@hmziqrs/brand-core`, `@hmziqrs/brand-astro`, `@hmziqrs/brand-textures`, and `@hmziqrs/brand-check`, all pinned to 0.5.4. Deploys as the `gpui-query` Cloudflare Worker through the `cf` CLI.
+Marketing site, blog, and docs for gpui-query. Astro 7 static output on `@hmziqrs/brand-core`, `@hmziqrs/brand-astro`, `@hmziqrs/brand-textures`, and `@hmziqrs/brand-check`, all pinned to 0.7.0. Deploys as the `gpui-query` Cloudflare Worker through the `cf` CLI.
 
 ## Commands
 
 Run from `web/` with Bun.
 
 - `bun run dev`: dev server on port 3000.
-- `bun run build`: `astro build` into `dist/`. The brand() integration runs Pagefind during the build.
+- `bun run build`: `astro build` into `dist/`, then `scripts/assemble.ts` drops unused Pagefind bundles and adds the preload `Link` headers. The brand() integration runs Pagefind during the build.
 - `bun run preview`: serve the built site.
 - `bun run deploy`: build, then `cf deploy ./dist`. `deploy:preview` runs `cf previews deploy ./dist`; `deploy:dry` runs `cf deploy ./dist --dry-run`.
-- Gates: `bun run lint`, `fmt:check`, `brand:check`, `i18n:check`, `doctor`, `check-types`, `test`.
+- Gates: `just web-check` from the repo root runs them all in order.
 
 ## Deploy
 
