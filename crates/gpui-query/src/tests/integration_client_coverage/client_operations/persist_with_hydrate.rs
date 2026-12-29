@@ -190,8 +190,9 @@ fn test_hydrate_primes_via_deserializer_registry(cx: &mut TestAppContext) {
     }
     let harness = cx.new(|cx| {
         cx.update_global::<QueryClient, _>(|client, _cx| {
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
         });
         let entity = cx.update_global::<QueryClient, _>(|client, cx| {
             client.resource::<String, QueryError>(QueryKey::from("hydrate_k"), cx)
@@ -252,8 +253,9 @@ fn test_hydrate_rebuilds_multi_segment_keys(cx: &mut TestAppContext) {
     }
     let harness = cx.new(|cx| {
         cx.update_global::<QueryClient, _>(|client, _cx| {
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
         });
         let entity = cx.update_global::<QueryClient, _>(|client, cx| {
             client.resource::<String, QueryError>(QueryKey::from(["users", "42", "posts"]), cx)
@@ -361,8 +363,9 @@ fn test_hydrate_hostile_entries_skip_without_panicking(cx: &mut TestAppContext) 
     }
     let harness = cx.new(|cx| {
         cx.update_global::<QueryClient, _>(|client, _cx| {
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
         });
         let hostile = cx.update_global::<QueryClient, _>(|client, cx| {
             client.resource::<String, QueryError>(QueryKey::from("hostile_shape"), cx)
@@ -952,8 +955,9 @@ fn hydrate_primed_value_reaches_mounted_use_query_observer(cx: &mut TestAppConte
     }
     let harness = cx.new(|cx| {
         cx.update_global::<QueryClient, _>(|client, _cx| {
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
         });
         let (entity, sub) = use_query_manual::<String, QueryError, _>(
             QueryKey::from("hydrate-notify"),
@@ -1294,7 +1298,7 @@ fn colon_collision_keys_persist_distinct_and_hydrate_exact(cx: &mut TestAppConte
         (key_b.clone(), "beta", &key_a),
     ] {
         let mut fresh = QueryClient::new();
-        fresh.register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+        fresh.register_deserializer::<String, QueryError>(|v| v.as_str().map(ToString::to_string));
         let held = cx.update(|cx| {
             vec![
                 fresh.resource::<String, QueryError>(key_a.clone(), cx),
@@ -1352,8 +1356,9 @@ fn hydrate_discards_previous_format_version(cx: &mut TestAppContext) {
 
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, _cx| {
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
         });
         let outcome = cx.update_global::<QueryClient, _>(|client, cx| {
             block_on_ready(hydrate(client, &persister, &PersistFilter::All, DAY, cx))
@@ -1629,8 +1634,9 @@ fn load_persisted_pending_allows_concurrent_update_global_then_hydrate_with_snap
 
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, _cx| {
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
         });
     });
 
@@ -1717,8 +1723,9 @@ fn hydrate_with_snapshot_uses_deserializer_registered_during_load(cx: &mut TestA
 
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, _cx| {
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
         });
     });
 
@@ -1771,8 +1778,9 @@ fn hydrate_with_snapshot_rejects_version_mismatch_without_priming(cx: &mut TestA
 
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, _cx| {
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
         });
         let outcome = cx.update_global::<QueryClient, _>(|client, cx| {
             hydrate_with_snapshot(client, &stale, &PersistFilter::All, DAY, cx)
@@ -1825,8 +1833,9 @@ fn hydrate_with_snapshot_respects_filter_and_max_age(cx: &mut TestAppContext) {
 
     let outcome = cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
             hydrate_with_snapshot(
                 client,
                 &snapshot,
@@ -1886,8 +1895,9 @@ fn hydrate_with_snapshot_primes_and_notifies_mounted_observer(cx: &mut TestAppCo
     }
     let harness = cx.new(|cx| {
         cx.update_global::<QueryClient, _>(|client, _cx| {
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
         });
         let (entity, sub) = use_query_manual::<String, QueryError, _>(
             QueryKey::from("hydrate-snapshot-notify"),

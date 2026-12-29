@@ -72,7 +72,9 @@ impl QueryClient {
         let typed = Self::bucket_or_recreate(bucket, || {
             InfiniteQueryBucket::<T, E>::with_retention(retain_unused)
         });
-        typed.sequencer_mut(key).map(|seq| seq.next_request())
+        typed
+            .sequencer_mut(key)
+            .map(crate::core::RequestSequencer::next_request)
     }
 
     #[cfg(feature = "hook")]
@@ -101,7 +103,7 @@ impl QueryClient {
         self.infinite_buckets
             .get(&type_id)
             .and_then(|b| b.as_any().downcast_ref::<InfiniteQueryBucket<T, E>>())
-            .map(|b| b.all_entities())
+            .map(InfiniteQueryBucket::all_entities)
             .unwrap_or_default()
     }
 
@@ -137,7 +139,7 @@ impl QueryClient {
         self.mutation_buckets
             .get(&type_id)
             .and_then(|b| b.as_any().downcast_ref::<MutationBucket<V, T, E>>())
-            .map(|b| b.all_entities())
+            .map(MutationBucket::all_entities)
             .unwrap_or_default()
     }
 
@@ -160,7 +162,6 @@ impl QueryClient {
         self.for_each_query_bucket_mut(|b| b.reset_matching(filter, cx));
     }
 
-    /// Entries are removed from the cache entirely.
     pub fn remove_queries(&mut self, filter: &QueryKeyFilter) {
         self.for_each_query_bucket_mut(|b| b.remove_matching(filter));
     }

@@ -82,8 +82,9 @@ fn held_string_resource(
 fn register_string_deserializer(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, _cx| {
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
         });
     });
 }
@@ -178,8 +179,9 @@ fn hydrate_restores_success_timestamp_policy_and_meta_for_collection(cx: &mut Te
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, _cx| {
             client.register_serializer::<String, QueryError>(ser_string);
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
         });
     });
     let entity = held_string_resource(cx, "restore_key");
@@ -239,8 +241,9 @@ fn hydrate_schedules_no_save_and_bumps_no_cache_mutation(cx: &mut TestAppContext
     let (handle, entity) = cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
             client.register_serializer::<String, QueryError>(ser_string);
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
             let handle = client.persist_with(
                 persister.clone(),
                 PersistOptions {
@@ -300,8 +303,9 @@ fn first_flush_after_hydrate_keeps_hydrated_entry_in_saved_snapshot(cx: &mut Tes
     let (_handle, hydrated, unrelated) = cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
             client.register_serializer::<String, QueryError>(ser_string);
-            client
-                .register_deserializer::<String, QueryError>(|v| v.as_str().map(|s| s.to_string()));
+            client.register_deserializer::<String, QueryError>(|v| {
+                v.as_str().map(ToString::to_string)
+            });
             let handle = client.persist_with(persister.clone(), zero_debounce(), cx);
             let hydrated =
                 client.resource::<String, QueryError>(QueryKey::from("hydrated_keep"), cx);
@@ -449,8 +453,8 @@ fn hydrate_breaks_after_first_decoding_deserializer(cx: &mut TestAppContext) {
     let key = QueryKey::from("number_key");
     let held = cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            client.register_deserializer::<u64, QueryError>(|v| v.as_u64());
-            client.register_deserializer::<i64, QueryError>(|v| v.as_i64());
+            client.register_deserializer::<u64, QueryError>(serde_json::Value::as_u64);
+            client.register_deserializer::<i64, QueryError>(serde_json::Value::as_i64);
             client.resource::<u64, QueryError>(key.clone(), cx)
         })
     });
@@ -496,8 +500,8 @@ fn held_u64_resource_with_number_deserializers(
     let key = QueryKey::from(key);
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            client.register_deserializer::<u64, QueryError>(|v| v.as_u64());
-            client.register_deserializer::<i64, QueryError>(|v| v.as_i64());
+            client.register_deserializer::<u64, QueryError>(serde_json::Value::as_u64);
+            client.register_deserializer::<i64, QueryError>(serde_json::Value::as_i64);
             client.resource::<u64, QueryError>(key, cx)
         })
     })

@@ -20,6 +20,20 @@ fn bench_retry_backoff(c: &mut Criterion) {
     });
 }
 
+fn matching_states(policy: CachePolicy, age: u64) -> u32 {
+    let mut states = 0;
+    if policy.is_fresh(age) {
+        states += 1;
+    }
+    if policy.is_stale_but_serveable(age) {
+        states += 1;
+    }
+    if policy.is_expired(age) {
+        states += 1;
+    }
+    states
+}
+
 fn bench_cache_policy_staleness(c: &mut Criterion) {
     let policies = [
         CachePolicy::NoCache,
@@ -35,16 +49,7 @@ fn bench_cache_policy_staleness(c: &mut Criterion) {
             let mut fresh_count: u32 = 0;
             for policy in policies {
                 for &age in &ages {
-                    let age = black_box(age);
-                    if policy.is_fresh(age) {
-                        fresh_count += 1;
-                    }
-                    if policy.is_stale_but_serveable(age) {
-                        fresh_count += 1;
-                    }
-                    if policy.is_expired(age) {
-                        fresh_count += 1;
-                    }
+                    fresh_count += matching_states(policy, black_box(age));
                 }
             }
             black_box(fresh_count)

@@ -6,6 +6,27 @@ use crate::core::{MutationResource, MutationStatus, QueryError, RetryPolicy};
 use crate::hook::*;
 use crate::tests::test_support::*;
 
+type ErrorLog = Arc<Mutex<Vec<String>>>;
+type SettledLog = Arc<Mutex<Vec<(Option<String>, Option<String>)>>>;
+
+fn recording_callbacks(
+    errors: ErrorLog,
+    settled: SettledLog,
+) -> MutationCallbacks<String, QueryError> {
+    MutationCallbacks::<String, QueryError>::new()
+        .on_error(move |err: &QueryError| {
+            errors.lock().unwrap().push(err.to_string());
+        })
+        .on_settled(
+            move |opt_data: Option<&String>, opt_err: Option<&QueryError>| {
+                settled.lock().unwrap().push((
+                    opt_data.map(ToString::to_string),
+                    opt_err.map(ToString::to_string),
+                ));
+            },
+        )
+}
+
 #[gpui::test]
 fn test_mutate_late_err_after_reset_keeps_idle(cx: &mut TestAppContext) {
     setup_query_client(cx);
@@ -39,18 +60,7 @@ fn test_mutate_late_err_after_reset_keeps_idle(cx: &mut TestAppContext) {
                     Err::<String, _>(QueryError::response("late-failure"))
                 }
             },
-            MutationCallbacks::<String, QueryError>::new()
-                .on_error(move |err: &QueryError| {
-                    ec.lock().unwrap().push(err.to_string());
-                })
-                .on_settled(
-                    move |opt_data: Option<&String>, opt_err: Option<&QueryError>| {
-                        sc.lock().unwrap().push((
-                            opt_data.map(|d| d.to_string()),
-                            opt_err.map(|e| e.to_string()),
-                        ));
-                    },
-                ),
+            recording_callbacks(ec, sc),
             cx,
         );
         H { mutation: entity }
@@ -132,18 +142,7 @@ fn test_mutate_late_err_after_cancel_keeps_cancel_error(cx: &mut TestAppContext)
                     Err::<String, _>(QueryError::response("late-failure"))
                 }
             },
-            MutationCallbacks::<String, QueryError>::new()
-                .on_error(move |err: &QueryError| {
-                    ec.lock().unwrap().push(err.to_string());
-                })
-                .on_settled(
-                    move |opt_data: Option<&String>, opt_err: Option<&QueryError>| {
-                        sc.lock().unwrap().push((
-                            opt_data.map(|d| d.to_string()),
-                            opt_err.map(|e| e.to_string()),
-                        ));
-                    },
-                ),
+            recording_callbacks(ec, sc),
             cx,
         );
         H { mutation: entity }
@@ -172,7 +171,7 @@ fn test_mutate_late_err_after_cancel_keeps_cancel_error(cx: &mut TestAppContext)
         assert!(
             resource
                 .error()
-                .map(|e| e.to_string())
+                .map(ToString::to_string)
                 .is_some_and(|e| e.contains("user aborted")),
             "the cancel error must survive the late Err"
         );
@@ -240,18 +239,7 @@ fn test_mutate_late_err_from_superseded_run_does_not_touch_new_run(cx: &mut Test
                     Err::<String, _>(QueryError::response("run-a-failure"))
                 }
             },
-            MutationCallbacks::<String, QueryError>::new()
-                .on_error(move |err: &QueryError| {
-                    ec.lock().unwrap().push(err.to_string());
-                })
-                .on_settled(
-                    move |opt_data: Option<&String>, opt_err: Option<&QueryError>| {
-                        sc.lock().unwrap().push((
-                            opt_data.map(|d| d.to_string()),
-                            opt_err.map(|e| e.to_string()),
-                        ));
-                    },
-                ),
+            recording_callbacks(ec, sc),
             cx,
         );
         H { mutation: entity }
@@ -354,18 +342,7 @@ fn test_mutate_retryable_late_err_after_cancel_skips_backoff(cx: &mut TestAppCon
                     Err::<String, _>(QueryError::response("transient-failure"))
                 }
             },
-            MutationCallbacks::<String, QueryError>::new()
-                .on_error(move |err: &QueryError| {
-                    ec.lock().unwrap().push(err.to_string());
-                })
-                .on_settled(
-                    move |opt_data: Option<&String>, opt_err: Option<&QueryError>| {
-                        sc.lock().unwrap().push((
-                            opt_data.map(|d| d.to_string()),
-                            opt_err.map(|e| e.to_string()),
-                        ));
-                    },
-                ),
+            recording_callbacks(ec, sc),
             cx,
         );
         H { mutation: entity }
@@ -402,7 +379,7 @@ fn test_mutate_retryable_late_err_after_cancel_skips_backoff(cx: &mut TestAppCon
         assert!(
             resource
                 .error()
-                .map(|e| e.to_string())
+                .map(ToString::to_string)
                 .is_some_and(|e| e.contains("user aborted")),
             "the cancel error must survive the retryable late Err"
         );
@@ -467,18 +444,7 @@ fn test_mutate_unstarted_run_late_err_after_cancel_and_rebegin_keeps_new_run(
                     Err::<String, _>(QueryError::response("run-a-failure"))
                 }
             },
-            MutationCallbacks::<String, QueryError>::new()
-                .on_error(move |err: &QueryError| {
-                    ec.lock().unwrap().push(err.to_string());
-                })
-                .on_settled(
-                    move |opt_data: Option<&String>, opt_err: Option<&QueryError>| {
-                        sc.lock().unwrap().push((
-                            opt_data.map(|d| d.to_string()),
-                            opt_err.map(|e| e.to_string()),
-                        ));
-                    },
-                ),
+            recording_callbacks(ec, sc),
             cx,
         );
         H { mutation: entity }
@@ -563,18 +529,7 @@ fn test_mutation_loop_drops_entity_during_backoff_and_stops(cx: &mut TestAppCont
                     Err::<String, _>(QueryError::response("transient-failure"))
                 }
             },
-            MutationCallbacks::<String, QueryError>::new()
-                .on_error(move |err: &QueryError| {
-                    ec.lock().unwrap().push(err.to_string());
-                })
-                .on_settled(
-                    move |opt_data: Option<&String>, opt_err: Option<&QueryError>| {
-                        sc.lock().unwrap().push((
-                            opt_data.map(|d| d.to_string()),
-                            opt_err.map(|e| e.to_string()),
-                        ));
-                    },
-                ),
+            recording_callbacks(ec, sc),
             cx,
         );
         (entity, sub)

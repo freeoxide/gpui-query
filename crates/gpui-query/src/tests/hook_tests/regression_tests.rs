@@ -11,6 +11,18 @@ use crate::core::{
 use crate::hook::*;
 use crate::tests::test_support::*;
 
+fn cancel_exact(cx: &mut TestAppContext, key: &'static str) {
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.cancel_queries(&QueryKeyFilter::Exact(&QueryKey::from(key)), cx);
+        });
+    });
+}
+
+fn cloned_pages(resource: &InfiniteQueryResource<Vec<i32>, QueryError>) -> Vec<Vec<i32>> {
+    resource.pages().iter().map(|p| (**p).clone()).collect()
+}
+
 #[gpui::test]
 fn test_stored_mutation_task_aborted_when_entity_dropped(cx: &mut TestAppContext) {
     setup_test(cx);
@@ -715,14 +727,7 @@ fn c1_cancel_late_completion_ignored_after_cancel_queries(cx: &mut TestAppContex
         H { entity, _sub }
     });
     cx.run_until_parked();
-    cx.update(|cx| {
-        cx.update_global::<QueryClient, _>(|client, cx| {
-            client.cancel_queries(
-                &QueryKeyFilter::Exact(&QueryKey::from("c1-cancel-late")),
-                cx,
-            );
-        });
-    });
+    cancel_exact(cx, "c1-cancel-late");
     let (status_after, active_after, ignored_after, cancelled_after) = cx.update(|cx| {
         let r = harness.read(cx).entity.read(cx);
         (
@@ -786,14 +791,7 @@ fn c1_cancel_signal_honouring_fetcher_does_not_retry_after_cancel_queries(cx: &m
         H { entity, _sub }
     });
     cx.run_until_parked();
-    cx.update(|cx| {
-        cx.update_global::<QueryClient, _>(|client, cx| {
-            client.cancel_queries(
-                &QueryKeyFilter::Exact(&QueryKey::from("c1-cancel-retry")),
-                cx,
-            );
-        });
-    });
+    cancel_exact(cx, "c1-cancel-retry");
     gate.release();
     for _ in 0..4 {
         cx.background_executor
@@ -895,14 +893,7 @@ fn c1_cancel_infinite_err_restores_success_and_keeps_pages_after_cancel_queries(
         );
     });
     cx.run_until_parked();
-    cx.update(|cx| {
-        cx.update_global::<QueryClient, _>(|client, cx| {
-            client.cancel_queries(
-                &QueryKeyFilter::Exact(&QueryKey::from("c1-cancel-infinite-retry")),
-                cx,
-            );
-        });
-    });
+    cancel_exact(cx, "c1-cancel-infinite-retry");
     gate.release();
     for _ in 0..4 {
         cx.background_executor
@@ -968,14 +959,7 @@ fn c1_cancel_infinite_fetch_unwedges_ignore_while_loading(cx: &mut TestAppContex
         );
     });
     cx.run_until_parked();
-    cx.update(|cx| {
-        cx.update_global::<QueryClient, _>(|client, cx| {
-            client.cancel_queries(
-                &QueryKeyFilter::Exact(&QueryKey::from("c1-cancel-infinite")),
-                cx,
-            );
-        });
-    });
+    cancel_exact(cx, "c1-cancel-infinite");
     let (loading_after, active_after, fetching_after, pages_after, status_after) =
         cx.update(|cx| {
             let r = harness.read(cx).entity.read(cx);
@@ -983,7 +967,7 @@ fn c1_cancel_infinite_fetch_unwedges_ignore_while_loading(cx: &mut TestAppContex
                 r.is_loading(),
                 r.active_request_id(),
                 r.is_fetching_next_page(),
-                r.pages().iter().map(|p| (**p).clone()).collect::<Vec<_>>(),
+                cloned_pages(r),
                 r.status(),
             )
         });
@@ -993,11 +977,7 @@ fn c1_cancel_infinite_fetch_unwedges_ignore_while_loading(cx: &mut TestAppContex
     cx.run_until_parked();
     let (late_pages, late_status, late_ignored) = cx.update(|cx| {
         let r = harness.read(cx).entity.read(cx);
-        (
-            r.pages().iter().map(|p| (**p).clone()).collect::<Vec<_>>(),
-            r.status(),
-            r.ignored_results(),
-        )
+        (cloned_pages(r), r.status(), r.ignored_results())
     });
     harness.update(cx, |this, cx| {
         let second_calls_for_fetch = second_calls_for_fetch.clone();
@@ -1014,16 +994,7 @@ fn c1_cancel_infinite_fetch_unwedges_ignore_while_loading(cx: &mut TestAppContex
         );
     });
     cx.run_until_parked();
-    let final_pages = cx.update(|cx| {
-        harness
-            .read(cx)
-            .entity
-            .read(cx)
-            .pages()
-            .iter()
-            .map(|p| (**p).clone())
-            .collect::<Vec<_>>()
-    });
+    let final_pages = cx.update(|cx| cloned_pages(harness.read(cx).entity.read(cx)));
     assert!(!loading_after);
     assert_eq!(active_after, None);
     assert!(!fetching_after);

@@ -19,11 +19,11 @@ impl<T, E> InfiniteQueryResource<T, E> {
     }
 
     pub fn first_page(&self) -> Option<&T> {
-        self.pages.front().map(|a| a.as_ref())
+        self.pages.front().map(AsRef::as_ref)
     }
 
     pub fn last_page(&self) -> Option<&T> {
-        self.pages.back().map(|a| a.as_ref())
+        self.pages.back().map(AsRef::as_ref)
     }
 
     pub fn first_page_arc(&self) -> Option<Arc<T>> {

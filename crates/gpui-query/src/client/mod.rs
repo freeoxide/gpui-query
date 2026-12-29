@@ -281,7 +281,7 @@ impl QueryClient {
         self.buckets
             .get(&type_id)
             .and_then(|b| b.as_any().downcast_ref::<QueryBucket<T, E>>())
-            .map(|b| b.all_entities())
+            .map(QueryBucket::all_entities)
             .unwrap_or_default()
     }
 
@@ -311,7 +311,9 @@ impl QueryClient {
         let typed = Self::bucket_or_recreate(bucket, || {
             QueryBucket::<T, E>::with_retention(retain_unused)
         });
-        typed.sequencer_mut(key).map(|seq| seq.next_request())
+        typed
+            .sequencer_mut(key)
+            .map(crate::core::RequestSequencer::next_request)
     }
 
     /// Recreates the bucket in place on a downcast mismatch (unreachable

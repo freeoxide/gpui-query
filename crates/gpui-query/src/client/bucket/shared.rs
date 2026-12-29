@@ -179,6 +179,41 @@ pub(crate) struct ResourceBucket<R> {
     retain_unused: bool,
 }
 
+fn reuse_live_entry<R: BucketResource + 'static>(
+    entry: &mut BucketEntry<R>,
+    requested: (CachePolicy, RequestPolicy),
+    retain: bool,
+    now_ms: u64,
+    cx: &mut App,
+) -> Option<Entity<R>> {
+    let reusable = entry.retained.as_ref().is_none_or(|entity| {
+        let resource = entity.read(cx);
+        if resource.resource_is_loading() {
+            entry.has_running_fetch(resource.resource_active_request_id())
+        } else {
+            resource.reusable_when_unheld(now_ms)
+        }
+    });
+    if !reusable {
+        entry.release_unless_held();
+    }
+    let entity = entry.entity.upgrade()?;
+    let resource = entity.read(cx);
+    entry.last_updated_ms = resource.resource_last_updated();
+    entry.loading = resource.resource_is_loading();
+    entry.updated_at = now_ms;
+    entry.retained = retain.then(|| entity.clone());
+    if entry.requested != requested {
+        entry.requested = requested;
+        let (cache_policy, request_policy) = requested;
+        entity.update(cx, |resource, _| {
+            resource.set_resource_cache_policy(cache_policy);
+            resource.set_resource_request_policy(request_policy);
+        });
+    }
+    Some(entity)
+}
+
 impl<R: BucketResource + 'static> ResourceBucket<R> {
     pub(crate) fn with_retention(retain_unused: bool) -> Self {
         Self {
@@ -195,7 +230,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         request_policy: RequestPolicy,
         cx: &mut App,
     ) -> Entity<R> {
-        self.get_or_create_impl(key, cache_policy, request_policy, cx, false)
+        self.get_or_create_impl(key, (cache_policy, request_policy), cx, false)
             .0
     }
 
@@ -209,7 +244,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         cx: &mut App,
     ) -> (Entity<R>, RequestId) {
         let (entity, request_id) =
-            self.get_or_create_impl(key, cache_policy, request_policy, cx, true);
+            self.get_or_create_impl(key, (cache_policy, request_policy), cx, true);
         (
             entity,
             request_id.expect("impl inserts the entry before returning"),
@@ -222,39 +257,15 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
     fn get_or_create_impl(
         &mut self,
         key: QueryKey,
-        cache_policy: CachePolicy,
-        request_policy: RequestPolicy,
+        requested: (CachePolicy, RequestPolicy),
         cx: &mut App,
         mint_request_id: bool,
     ) -> (Entity<R>, Option<RequestId>) {
         let now_ms = current_time_ms();
+        let (cache_policy, request_policy) = requested;
         let retain = self.retain_unused && cache_policy != CachePolicy::NoCache;
         if let Some(entry) = self.entries.get_mut(&key) {
-            let reusable = entry.retained.as_ref().is_none_or(|entity| {
-                let resource = entity.read(cx);
-                if resource.resource_is_loading() {
-                    entry.has_running_fetch(resource.resource_active_request_id())
-                } else {
-                    resource.reusable_when_unheld(now_ms)
-                }
-            });
-            if !reusable {
-                entry.release_unless_held();
-            }
-            if let Some(entity) = entry.entity.upgrade() {
-                let resource = entity.read(cx);
-                entry.last_updated_ms = resource.resource_last_updated();
-                entry.loading = resource.resource_is_loading();
-                entry.updated_at = now_ms;
-                entry.retained = retain.then(|| entity.clone());
-                let requested = (cache_policy, request_policy);
-                if entry.requested != requested {
-                    entry.requested = requested;
-                    entity.update(cx, |resource, _| {
-                        resource.set_resource_cache_policy(cache_policy);
-                        resource.set_resource_request_policy(request_policy);
-                    });
-                }
+            if let Some(entity) = reuse_live_entry(entry, requested, retain, now_ms, cx) {
                 let request_id = mint_request_id.then(|| entry.sequencer.next_request());
                 return (entity, request_id);
             }
@@ -271,7 +282,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
                 entity: entity.downgrade(),
                 retained: retain.then(|| entity.clone()),
                 fetch: None,
-                requested: (cache_policy, request_policy),
+                requested,
                 sequencer,
                 updated_at: now_ms,
                 last_updated_ms: None,
@@ -490,7 +501,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         cx: &App,
         out: &mut Vec<QueryDiagnostic>,
     ) {
-        for (key, entry) in self.entries.iter() {
+        for (key, entry) in &self.entries {
             let Some(entity) = entry.entity.upgrade() else {
                 continue;
             };
@@ -508,7 +519,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
 
     #[cfg(feature = "persist")]
     pub(crate) fn collect_key_status_into(&self, cx: &App, out: &mut Vec<(String, QueryStatus)>) {
-        for (key, entry) in self.entries.iter() {
+        for (key, entry) in &self.entries {
             let Some(entity) = entry.entity.upgrade() else {
                 continue;
             };
@@ -536,7 +547,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         let Some(serialize_fn) = collect.serializers.get(std::any::TypeId::of::<S>()) else {
             return;
         };
-        for (key, entry) in self.entries.iter() {
+        for (key, entry) in &self.entries {
             if !collect.filter.matches(key) {
                 continue;
             }

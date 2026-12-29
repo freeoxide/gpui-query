@@ -151,6 +151,10 @@ impl<T, E> InfiniteQueryResource<T, E> {
 
     /// Pages evicted by the `max_pages` bound are dropped here;
     /// `append_page`/`prepend_page` are the variants that return them.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "public signature; a parameter struct would break callers"
+    )]
     pub fn complete_success_with_guard(
         &mut self,
         _guard: RequestGuard,
@@ -187,6 +191,10 @@ impl<T, E> InfiniteQueryResource<T, E> {
     }
 
     /// Accept-and-complete in one call; evicted pages are dropped.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "public signature; a parameter struct would break callers"
+    )]
     pub fn complete_page_success(
         &mut self,
         request_id: RequestId,

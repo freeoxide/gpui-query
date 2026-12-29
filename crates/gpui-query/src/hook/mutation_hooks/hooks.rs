@@ -7,7 +7,7 @@ use crate::core::MutationResource;
 
 use super::super::MutationOptions;
 use super::super::options::MutationCallbacks;
-use super::internals::run_mutation_loop;
+use super::internals::{MutationRun, run_mutation_loop};
 
 /// The observer dedupes on `MutationStatus` (retry ticks stay in Loading, no re-render); the entity registers with [`QueryClient`] so `use_mutation_state` finds it; GC runs off [`QueryClient::with_gc_time`].
 ///
@@ -242,19 +242,15 @@ fn begin_and_spawn<V, T, E, C, F, Fut>(
     };
 
     let retry_policy = entity.read_with(cx, |r, _| r.retry_policy().clone());
-    let weak = entity.downgrade();
+    let run = MutationRun {
+        weak: entity.downgrade(),
+        captured_generation,
+        retry_policy,
+        callbacks,
+    };
 
     let task: gpui::Task<()> = cx.spawn(async move |_this, cx| {
-        run_mutation_loop(
-            &weak,
-            captured_generation,
-            variables,
-            mutator,
-            &retry_policy,
-            callbacks,
-            cx,
-        )
-        .await;
+        run_mutation_loop(variables, mutator, run, cx).await;
     });
     entity.update(cx, |r, _| {
         r.set_current_task(task);

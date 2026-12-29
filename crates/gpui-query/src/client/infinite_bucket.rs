@@ -118,6 +118,6 @@ impl<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> ErasedB
         out: &mut super::bucket::shared::PersistCollectOut,
     ) {
         self.entries
-            .collect_persistable_into(cx, collect, out, |r| r.first_page());
+            .collect_persistable_into(cx, collect, out, InfiniteQueryResource::first_page);
     }
 }

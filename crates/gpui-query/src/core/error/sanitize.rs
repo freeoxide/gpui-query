@@ -112,7 +112,7 @@ fn redact_tokens(input: Cow<'_, str>) -> Cow<'_, str> {
         return input;
     }
     let chars: Vec<char> = input.chars().collect();
-    let lower: Vec<char> = chars.iter().map(|c| c.to_ascii_lowercase()).collect();
+    let lower: Vec<char> = chars.iter().map(char::to_ascii_lowercase).collect();
     let len = chars.len();
     let mut result = String::with_capacity(input.len());
     let mut i = 0;
@@ -229,9 +229,8 @@ fn redact_emails(input: Cow<'_, str>) -> Cow<'_, str> {
             result.push_str("[REDACTED_EMAIL]");
             i = email_end;
         } else if chars[i].is_alphanumeric() || chars[i] == '_' {
-            // The failed candidate scanned a local run whose every interior
-            // start fails identically, so resume at the run's first
-            // non-local char instead of re-walking it one char at a time.
+            // Every start inside this local run fails the same way, so resume at
+            // its first non-local char instead of rescanning from each one.
             let mut resume = i;
             while resume < len && is_email_local(chars[resume]) {
                 resume += 1;
@@ -295,12 +294,12 @@ fn try_match_email(chars: &[char], start: usize) -> Option<usize> {
         .unwrap_or(at);
     let tld = &chars[dot_pos + 1..domain_end];
     let reject_numeric_prev_label = dot_pos > at
-        && !tld.iter().all(|c| c.is_ascii_alphabetic())
+        && !tld.iter().all(char::is_ascii_alphabetic)
         && chars[at + 1..dot_pos]
             .iter()
             .rev()
             .take_while(|c| **c != '.')
-            .all(|c| c.is_ascii_digit());
+            .all(char::is_ascii_digit);
     let letters = tld.iter().filter(|c| c.is_alphabetic()).count();
     if !reject_numeric_prev_label
         && tld.len() >= 2

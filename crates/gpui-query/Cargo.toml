@@ -11,6 +11,9 @@ categories = ["asynchronous", "caching", "gui"]
 homepage = "https://gpui-query.freeoxide.com"
 authors = ["hmziqrs"]
 
+[lints]
+workspace = true
+
 [features]
 default = ["client"]
 core = []

@@ -76,7 +76,7 @@ pub fn arb_key() -> impl Strategy<Value = Vec<String>> {
 }
 
 pub fn make_key(segments: &[String]) -> QueryKey {
-    QueryKey::new(segments.iter().map(|s| s.as_str()))
+    QueryKey::new(segments.iter().map(String::as_str))
 }
 
 pub fn hash_of(key: &QueryKey) -> u64 {

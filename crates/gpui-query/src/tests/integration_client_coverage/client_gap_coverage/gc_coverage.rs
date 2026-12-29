@@ -605,7 +605,7 @@ fn test_query_client_with_gc_time_zero_drains_settled_overshoot(cx: &mut TestApp
             let tracked: Vec<_> = client
                 .all_queries::<String, QueryError>()
                 .iter()
-                .map(|e| e.entity_id())
+                .map(gpui::Entity::entity_id)
                 .collect();
             assert!(tracked.contains(&entities[3].entity_id()));
             assert!(tracked.contains(&extra.entity_id()));

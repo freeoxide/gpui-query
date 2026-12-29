@@ -10,7 +10,7 @@ pub fn seq() -> RequestSequencer {
 }
 
 pub fn err_str(r: &QueryResource<&'static str>) -> Option<String> {
-    r.error().map(|e| e.to_string())
+    r.error().map(ToString::to_string)
 }
 
 pub fn begin(

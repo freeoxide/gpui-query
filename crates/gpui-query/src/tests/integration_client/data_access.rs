@@ -240,14 +240,14 @@ fn test_with_query_data_reads_without_clone(cx: &mut TestAppContext) {
             let len = client.with_query_data::<String, QueryError, usize>(
                 &QueryKey::from("len_key"),
                 cx,
-                |s| s.len(),
+                String::len,
             );
             assert_eq!(len, Some(5));
 
             let missing = client.with_query_data::<String, QueryError, usize>(
                 &QueryKey::from("absent"),
                 cx,
-                |s| s.len(),
+                String::len,
             );
             assert!(missing.is_none());
         });

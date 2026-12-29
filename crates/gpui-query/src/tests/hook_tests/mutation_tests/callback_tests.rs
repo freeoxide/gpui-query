@@ -40,8 +40,8 @@ fn test_mutate_callbacks_all_fire_on_success(cx: &mut TestAppContext) {
                 })
                 .on_settled(
                     move |opt_data: Option<&String>, opt_err: Option<&QueryError>| {
-                        *sd.lock().unwrap() = opt_data.map(|d| d.to_string());
-                        *se.lock().unwrap() = opt_err.map(|e| e.to_string());
+                        *sd.lock().unwrap() = opt_data.map(ToString::to_string);
+                        *se.lock().unwrap() = opt_err.map(ToString::to_string);
                     },
                 ),
             cx,
@@ -106,8 +106,8 @@ fn test_mutate_callbacks_all_fire_on_failure(cx: &mut TestAppContext) {
                 })
                 .on_settled(
                     move |opt_data: Option<&String>, opt_err: Option<&QueryError>| {
-                        *sd.lock().unwrap() = opt_data.map(|d| d.to_string());
-                        *se.lock().unwrap() = opt_err.map(|e| e.to_string());
+                        *sd.lock().unwrap() = opt_data.map(ToString::to_string);
+                        *se.lock().unwrap() = opt_err.map(ToString::to_string);
                     },
                 ),
             cx,
@@ -259,8 +259,8 @@ fn test_mutate_late_ok_after_cancel_keeps_failure(cx: &mut TestAppContext) {
                 })
                 .on_settled(
                     move |opt_data: Option<&String>, opt_err: Option<&QueryError>| {
-                        *sd.lock().unwrap() = opt_data.map(|d| d.to_string());
-                        *se.lock().unwrap() = opt_err.map(|e| e.to_string());
+                        *sd.lock().unwrap() = opt_data.map(ToString::to_string);
+                        *se.lock().unwrap() = opt_err.map(ToString::to_string);
                     },
                 ),
             cx,

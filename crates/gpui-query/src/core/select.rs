@@ -97,7 +97,7 @@ impl<T, U, E> MappedQueryResource<T, U, E> {
     }
 
     pub fn source_data(&self) -> Option<&T> {
-        self.source_data.as_ref().map(|arc| arc.as_ref())
+        self.source_data.as_ref().map(AsRef::as_ref)
     }
 
     /// Refcount bump, no `T` clone. The returned `Arc` is owned, so the

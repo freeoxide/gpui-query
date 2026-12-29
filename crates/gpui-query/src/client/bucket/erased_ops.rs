@@ -67,6 +67,6 @@ impl<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> ErasedB
         out: &mut crate::client::bucket::shared::PersistCollectOut,
     ) {
         self.inner
-            .collect_persistable_into(cx, collect, out, |r| r.data());
+            .collect_persistable_into(cx, collect, out, crate::core::QueryResource::data);
     }
 }

@@ -17,6 +17,7 @@ use thiserror::Error;
 use crate::core::{CachePolicy, QueryKey};
 
 use super::QueryClient;
+use super::bucket::shared::PersistCollectOut;
 
 /// Bumped when the serialized shape changes incompatibly; loaders reject
 /// mismatches with [`PersistError::VersionMismatch`]. Version 2 made
@@ -267,9 +268,9 @@ impl QueryClient {
         max_age: Duration,
         flushed: &HashMap<String, (gpui::EntityId, u64)>,
         cx: &App,
-    ) -> crate::client::bucket::shared::PersistCollectOut {
+    ) -> PersistCollectOut {
         let Some(ref registry) = self.serializers else {
-            return crate::client::bucket::shared::PersistCollectOut::default();
+            return PersistCollectOut::default();
         };
         let now_ms = crate::client::time::current_time_ms();
         let max_age_ms = u64::try_from(max_age.as_millis()).unwrap_or(u64::MAX);
@@ -277,7 +278,7 @@ impl QueryClient {
             registry, filter, now_ms, max_age_ms, flushed,
         );
 
-        let mut out = crate::client::bucket::shared::PersistCollectOut::default();
+        let mut out = PersistCollectOut::default();
         for bucket in self.buckets.values() {
             bucket.collect_persistable_into(cx, &collect, &mut out);
         }
@@ -315,198 +316,211 @@ impl QueryClient {
         opts: PersistOptions,
         cx: &mut App,
     ) -> PersistHandle {
-        let persister: Arc<P> = Arc::new(persister);
-        let debounce = opts.debounce;
-        let bg = cx.background_executor().clone();
-        let armed = Arc::new(AtomicBool::new(false));
-        let flush_state = Arc::new(Mutex::new(PersistFlushState {
-            flushed: Arc::new(HashMap::new()),
-            store: Arc::new(PersistSnapshot::new()),
-            save_in_flight: false,
-            save_queued: false,
-            consecutive_failures: 0,
-            retry_waker: None,
-            owner_token: 0,
-            next_owner_token: 0,
-        }));
+        let driver = FlushDriver {
+            persister: Arc::new(persister),
+            debounce: opts.debounce,
+            bg: cx.background_executor().clone(),
+            armed: Arc::new(AtomicBool::new(false)),
+            flush_state: Arc::new(Mutex::new(PersistFlushState::new())),
+            filter: opts.filter,
+            max_age: opts.max_age,
+        };
 
         let _ = cx.default_global::<super::CacheMutation>();
 
-        let subscription = {
-            let persister = persister.clone();
-            let armed = armed.clone();
-            let filter = opts.filter;
-            let max_age = opts.max_age;
-            let flush_state = flush_state.clone();
-            cx.observe_global::<super::CacheMutation>(move |cx| {
-                if queue_flush(&flush_state) {
-                    return;
-                }
-                if armed.swap(true, Ordering::AcqRel) {
-                    return;
-                }
-                let persister = persister.clone();
-                let filter = filter.clone();
-                let armed = armed.clone();
-                let flush_state = flush_state.clone();
-                let bg = bg.clone();
-                cx.spawn(async move |cx| {
-                    if !debounce.is_zero() {
-                        bg.timer(debounce).await;
-                    }
-                    armed.store(false, Ordering::Release);
-                    let mut ownership: Option<FlushOwnership> = None;
-                    loop {
-                        if !cx.has_global::<QueryClient>() {
-                            drop(ownership.take());
-                            return;
-                        }
-                        let flushed_snapshot = {
-                            let mut state = lock_flush_state(&flush_state);
-                            if ownership.is_none() && state.save_in_flight {
-                                state.save_queued = true;
-                                let waker = state.retry_waker.take();
-                                drop(state);
-                                if let Some(waker) = waker {
-                                    waker.wake();
-                                }
-                                return;
-                            }
-                            if ownership.is_none() {
-                                state.next_owner_token = state.next_owner_token.wrapping_add(1);
-                                if state.next_owner_token == 0 {
-                                    state.next_owner_token = 1;
-                                }
-                                let token = state.next_owner_token;
-                                state.owner_token = token;
-                                state.save_in_flight = true;
-                                ownership = Some(FlushOwnership {
-                                    flush_state: flush_state.clone(),
-                                    token,
-                                });
-                            }
-                            Arc::clone(&state.flushed)
-                        };
-                        let delta = cx.update_global::<QueryClient, _>(|client, cx| {
-                            Some(client.collect_persist_delta(
-                                &filter,
-                                max_age,
-                                &flushed_snapshot,
-                                cx,
-                            ))
-                        });
-                        let Some(delta) = delta else {
-                            drop(ownership.take());
-                            return;
-                        };
-                        drop(flushed_snapshot);
-                        let mut undo = FlushUndo::default();
-                        let mut save_snapshot: Option<Arc<PersistSnapshot>> = None;
-                        let mut recollect = false;
-                        {
-                            let mut state = lock_flush_state(&flush_state);
-                            let live: HashSet<String> = delta
-                                .fresh
-                                .iter()
-                                .map(|c| c.path.clone())
-                                .chain(delta.reused.iter().cloned())
-                                .collect();
-                            let pruned: Vec<String> = state
-                                .store
-                                .entries
-                                .keys()
-                                .filter(|path| !live.contains(*path))
-                                .cloned()
-                                .collect();
-                            if delta.fresh.is_empty() && pruned.is_empty() {
-                                state.consecutive_failures = 0;
-                                if state.save_queued {
-                                    state.save_queued = false;
-                                    recollect = true;
-                                } else {
-                                    state.save_in_flight = false;
-                                    state.owner_token = 0;
-                                }
-                            } else {
-                                undo = state.apply(pruned, delta.fresh);
-                                save_snapshot = Some(state.store.clone());
-                            }
-                        }
-                        if recollect {
-                            continue;
-                        }
-                        let Some(out) = save_snapshot else {
-                            drop(ownership.take());
-                            return;
-                        };
-                        let persister = persister.clone();
-                        let result = bg.spawn(async move { persister.save(&out).await }).await;
-                        match result {
-                            Ok(()) => {
-                                let queued = {
-                                    let mut state = lock_flush_state(&flush_state);
-                                    state.consecutive_failures = 0;
-                                    let queued = state.save_queued;
-                                    if queued {
-                                        state.save_queued = false;
-                                    } else {
-                                        state.save_in_flight = false;
-                                        state.owner_token = 0;
-                                    }
-                                    queued
-                                };
-                                if queued {
-                                    continue;
-                                }
-                                drop(ownership.take());
-                                return;
-                            }
-                            Err(err) => {
-                                eprintln!(
-                                    "persist_with: save failed: {}",
-                                    save_failure_log_text(&err)
-                                );
-                                let (failures, queued) = {
-                                    let mut state = lock_flush_state(&flush_state);
-                                    state.roll_back(undo);
-                                    state.consecutive_failures =
-                                        state.consecutive_failures.saturating_add(1);
-                                    let queued = state.save_queued;
-                                    if queued {
-                                        state.save_queued = false;
-                                    }
-                                    (state.consecutive_failures, queued)
-                                };
-                                if queued {
-                                    continue;
-                                }
-                                if !cx.has_global::<QueryClient>() {
-                                    drop(ownership.take());
-                                    return;
-                                }
-                                wait_for_retry(
-                                    flush_state.clone(),
-                                    bg.clone(),
-                                    backoff_delay(failures),
-                                )
-                                .await;
-                                {
-                                    let mut state = lock_flush_state(&flush_state);
-                                    state.save_queued = false;
-                                    state.retry_waker = None;
-                                }
-                                continue;
-                            }
-                        }
-                    }
-                })
-                .detach();
-            })
-        };
+        let subscription = cx.observe_global::<super::CacheMutation>(move |cx| {
+            if queue_flush(&driver.flush_state) {
+                return;
+            }
+            if driver.armed.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            let driver = driver.clone();
+            cx.spawn(async move |cx| driver.run(cx).await).detach();
+        });
 
         PersistHandle {
             _subscription: Some(subscription),
         }
+    }
+}
+
+struct FlushDriver<P> {
+    persister: Arc<P>,
+    filter: PersistFilter,
+    max_age: Duration,
+    debounce: Duration,
+    bg: gpui::BackgroundExecutor,
+    armed: Arc<AtomicBool>,
+    flush_state: Arc<Mutex<PersistFlushState>>,
+}
+
+impl<P> Clone for FlushDriver<P> {
+    fn clone(&self) -> Self {
+        Self {
+            persister: self.persister.clone(),
+            filter: self.filter.clone(),
+            max_age: self.max_age,
+            debounce: self.debounce,
+            bg: self.bg.clone(),
+            armed: self.armed.clone(),
+            flush_state: self.flush_state.clone(),
+        }
+    }
+}
+
+enum FlushStep {
+    Again,
+    Done,
+}
+
+enum Staged {
+    Recollect,
+    Unchanged,
+    Save {
+        snapshot: Arc<PersistSnapshot>,
+        undo: FlushUndo,
+    },
+}
+
+impl<P: Persister> FlushDriver<P> {
+    async fn run(self, cx: &mut gpui::AsyncApp) {
+        if !self.debounce.is_zero() {
+            self.bg.timer(self.debounce).await;
+        }
+        self.armed.store(false, Ordering::Release);
+        let mut ownership: Option<FlushOwnership> = None;
+        while let FlushStep::Again = self.flush_once(&mut ownership, cx).await {}
+        drop(ownership.take());
+    }
+
+    async fn flush_once(
+        &self,
+        ownership: &mut Option<FlushOwnership>,
+        cx: &mut gpui::AsyncApp,
+    ) -> FlushStep {
+        if !cx.has_global::<QueryClient>() {
+            return FlushStep::Done;
+        }
+        let Some(flushed_snapshot) = self.claim_save_or_queue(ownership) else {
+            return FlushStep::Done;
+        };
+        let delta = cx.update_global::<QueryClient, _>(|client, cx| {
+            Some(client.collect_persist_delta(&self.filter, self.max_age, &flushed_snapshot, cx))
+        });
+        let Some(delta) = delta else {
+            return FlushStep::Done;
+        };
+        drop(flushed_snapshot);
+        match self.stage(delta) {
+            Staged::Recollect => FlushStep::Again,
+            Staged::Unchanged => FlushStep::Done,
+            Staged::Save { snapshot, undo } => self.save(snapshot, undo, cx).await,
+        }
+    }
+
+    fn claim_save_or_queue(
+        &self,
+        ownership: &mut Option<FlushOwnership>,
+    ) -> Option<Arc<HashMap<String, FlushIdentity>>> {
+        let mut state = lock_flush_state(&self.flush_state);
+        if ownership.is_none() && state.save_in_flight {
+            state.save_queued = true;
+            let waker = state.retry_waker.take();
+            drop(state);
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+            return None;
+        }
+        if ownership.is_none() {
+            let token = state.take_ownership();
+            *ownership = Some(FlushOwnership {
+                flush_state: self.flush_state.clone(),
+                token,
+            });
+        }
+        Some(Arc::clone(&state.flushed))
+    }
+
+    fn stage(&self, delta: PersistCollectOut) -> Staged {
+        let mut state = lock_flush_state(&self.flush_state);
+        let pruned = state.pruned_paths(&delta);
+        if delta.fresh.is_empty() && pruned.is_empty() {
+            state.consecutive_failures = 0;
+            return if state.take_queued_flush_or_release() {
+                Staged::Recollect
+            } else {
+                Staged::Unchanged
+            };
+        }
+        let undo = state.apply(pruned, delta.fresh);
+        Staged::Save {
+            snapshot: state.store.clone(),
+            undo,
+        }
+    }
+
+    async fn save(
+        &self,
+        snapshot: Arc<PersistSnapshot>,
+        undo: FlushUndo,
+        cx: &mut gpui::AsyncApp,
+    ) -> FlushStep {
+        let persister = self.persister.clone();
+        let result = self
+            .bg
+            .spawn(async move { persister.save(&snapshot).await })
+            .await;
+        match result {
+            Ok(()) => {
+                let queued = {
+                    let mut state = lock_flush_state(&self.flush_state);
+                    state.consecutive_failures = 0;
+                    state.take_queued_flush_or_release()
+                };
+                if queued {
+                    FlushStep::Again
+                } else {
+                    FlushStep::Done
+                }
+            }
+            Err(err) => {
+                eprintln!("persist_with: save failed: {}", save_failure_log_text(&err));
+                self.recover(undo, cx).await
+            }
+        }
+    }
+
+    async fn recover(&self, undo: FlushUndo, cx: &mut gpui::AsyncApp) -> FlushStep {
+        let (failures, queued) = {
+            let mut state = lock_flush_state(&self.flush_state);
+            state.roll_back(undo);
+            state.consecutive_failures = state.consecutive_failures.saturating_add(1);
+            let queued = state.save_queued;
+            if queued {
+                state.save_queued = false;
+            }
+            (state.consecutive_failures, queued)
+        };
+        if queued {
+            return FlushStep::Again;
+        }
+        if !cx.has_global::<QueryClient>() {
+            return FlushStep::Done;
+        }
+        wait_for_retry(
+            self.flush_state.clone(),
+            self.bg.clone(),
+            backoff_delay(failures),
+        )
+        .await;
+        {
+            let mut state = lock_flush_state(&self.flush_state);
+            state.save_queued = false;
+            state.retry_waker = None;
+        }
+        FlushStep::Again
     }
 }
 
@@ -534,6 +548,55 @@ struct FlushUndo {
 }
 
 impl PersistFlushState {
+    fn new() -> Self {
+        Self {
+            flushed: Arc::new(HashMap::new()),
+            store: Arc::new(PersistSnapshot::new()),
+            save_in_flight: false,
+            save_queued: false,
+            consecutive_failures: 0,
+            retry_waker: None,
+            owner_token: 0,
+            next_owner_token: 0,
+        }
+    }
+
+    fn take_ownership(&mut self) -> u64 {
+        self.next_owner_token = self.next_owner_token.wrapping_add(1);
+        if self.next_owner_token == 0 {
+            self.next_owner_token = 1;
+        }
+        self.owner_token = self.next_owner_token;
+        self.save_in_flight = true;
+        self.owner_token
+    }
+
+    fn take_queued_flush_or_release(&mut self) -> bool {
+        if self.save_queued {
+            self.save_queued = false;
+            true
+        } else {
+            self.save_in_flight = false;
+            self.owner_token = 0;
+            false
+        }
+    }
+
+    fn pruned_paths(&self, delta: &PersistCollectOut) -> Vec<String> {
+        let live: HashSet<String> = delta
+            .fresh
+            .iter()
+            .map(|c| c.path.clone())
+            .chain(delta.reused.iter().cloned())
+            .collect();
+        self.store
+            .entries
+            .keys()
+            .filter(|path| !live.contains(*path))
+            .cloned()
+            .collect()
+    }
+
     fn apply(
         &mut self,
         pruned: Vec<String>,

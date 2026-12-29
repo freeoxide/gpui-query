@@ -9,3 +9,17 @@ gpui = { version = "0.3.0" }
 gpui_platform = { version = "0.3.0", features = ["runtime_shaders"] }
 httpdate = "1"
 criterion = { version = "0.8", features = ["html_reports"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+cognitive_complexity = "warn"
+dbg_macro = "warn"
+excessive_nesting = "warn"
+explicit_iter_loop = "warn"
+redundant_closure_for_method_calls = "warn"
+todo = "warn"
+too_many_arguments = "warn"
+too_many_lines = "warn"
+unwrap_used = "warn"

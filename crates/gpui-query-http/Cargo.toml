@@ -11,6 +11,9 @@ categories = ["asynchronous", "caching", "web-programming::http-client"]
 homepage = "https://gpui-query.freeoxide.com"
 authors = ["hmziqrs"]
 
+[lints]
+workspace = true
+
 [features]
 default = []
 ## Optional `reqwest` backend; off by default so any client can plug into

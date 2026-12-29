@@ -10,16 +10,20 @@ use super::super::options::MutationCallbacks;
 
 use crate::hook::read_entity;
 
+pub(super) struct MutationRun<V, T, E> {
+    pub(super) weak: gpui::WeakEntity<MutationResource<V, T, E>>,
+    pub(super) captured_generation: u64,
+    pub(super) retry_policy: RetryPolicy,
+    pub(super) callbacks: Option<MutationCallbacks<T, E>>,
+}
+
 /// Retries via `increment_retry()` + `prepare_retry()` so observers never
 /// see a transient Failure between attempts; only exhausted retries reach
 /// `complete_failure()`. Stops once Loading ends; intermediate calls don't notify.
 pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
-    weak: &gpui::WeakEntity<MutationResource<V, T, E>>,
-    captured_generation: u64,
     variables: Arc<V>,
     mutator: F,
-    retry_policy: &RetryPolicy,
-    callbacks: Option<MutationCallbacks<T, E>>,
+    run: MutationRun<V, T, E>,
     cx: &mut gpui::AsyncApp,
 ) where
     V: Send + Sync + 'static,
@@ -28,8 +32,6 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
     F: Fn(&V) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<T, E>> + Send + 'static,
 {
-    let needs_data =
-        |cb: &MutationCallbacks<T, E>| cb.on_success.is_some() || cb.on_settled.is_some();
     let mut attempt: u32 = 0;
 
     loop {
@@ -37,137 +39,152 @@ pub(super) async fn run_mutation_loop<V, T, E, F, Fut>(
 
         match result {
             Ok(data) => {
-                let Some(entity) = weak.upgrade() else {
-                    if let Some(ref cb) = callbacks
-                        && let Some(ref f) = cb.on_settled
-                    {
-                        f(None, None);
-                    }
-                    return;
-                };
-
-                let mut data_for_callback: Option<T> = None;
-                let mut wrote = false;
-                entity.update(cx, |resource, cx| {
-                    if captured_generation != resource.generation() || !resource.is_loading() {
-                        return;
-                    }
-                    wrote = true;
-                    data_for_callback = callbacks
-                        .as_ref()
-                        .is_some_and(needs_data)
-                        .then(|| data.clone());
-                    resource.complete_success_at(data, crate::client::current_time_ms());
-                    resource.reset_retry_count();
-                    cx.notify();
-                    #[cfg(feature = "persist")]
-                    cx.default_global::<crate::client::CacheMutation>();
-                });
-
-                if !wrote {
-                    let terminal = terminal_error(&entity, cx);
-                    fire_error_callbacks(&callbacks, &terminal);
-                    return;
-                }
-
-                // Fire outside the entity borrow so callbacks can call entity.update().
-                if let Some(ref cb) = callbacks {
-                    if let Some(ref d) = data_for_callback
-                        && let Some(ref f) = cb.on_success
-                    {
-                        f(d);
-                    }
-                    if let Some(ref f) = cb.on_settled {
-                        f(data_for_callback.as_ref(), None);
-                    }
-                }
-
+                run.succeed(data, cx);
                 return;
             }
             Err(error) => {
-                let error_for_callback = callbacks
+                let error_for_callback = run
+                    .callbacks
                     .as_ref()
                     .is_some_and(|cb| cb.on_error.is_some() || cb.on_settled.is_some())
                     .then(|| error.clone());
 
-                if retry_policy.should_retry(attempt) {
-                    let delay_ms = retry_policy.delay_for_attempt(attempt);
-
-                    {
-                        let Some(entity) = weak.upgrade() else {
-                            fire_error_callbacks(&callbacks, &error_for_callback);
-                            return;
-                        };
-                        let mut current = false;
-                        entity.update(cx, |resource, _cx| {
-                            if captured_generation != resource.generation()
-                                || !resource.is_loading()
-                            {
-                                return;
-                            }
-                            current = true;
-                            resource.increment_retry();
-                        });
-                        if !current {
-                            let terminal = terminal_error(&entity, cx);
-                            fire_error_callbacks(&callbacks, &terminal);
-                            return;
-                        }
-                    }
-
-                    if delay_ms > 0 {
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_millis(delay_ms))
-                            .await;
-                    }
-
-                    let Some(entity) = weak.upgrade() else {
-                        fire_error_callbacks(&callbacks, &error_for_callback);
-                        return;
-                    };
-                    let mut current = false;
-                    entity.update(cx, |resource, _cx| {
-                        if captured_generation != resource.generation() || !resource.is_loading() {
-                            return;
-                        }
-                        current = true;
-                        resource.prepare_retry();
-                    });
-                    if !current {
-                        let terminal = terminal_error(&entity, cx);
-                        fire_error_callbacks(&callbacks, &terminal);
-                        return;
-                    }
-
-                    attempt += 1;
-                } else {
-                    let mut wrote = false;
-                    if let Some(entity) = weak.upgrade() {
-                        entity.update(cx, |resource, cx| {
-                            if captured_generation != resource.generation()
-                                || !resource.is_loading()
-                            {
-                                return;
-                            }
-                            wrote = true;
-                            resource.complete_failure_at(error, crate::client::current_time_ms());
-                            resource.reset_retry_count();
-                            cx.notify();
-                            #[cfg(feature = "persist")]
-                            cx.default_global::<crate::client::CacheMutation>();
-                        });
-                        if !wrote {
-                            let terminal = terminal_error(&entity, cx);
-                            fire_error_callbacks(&callbacks, &terminal);
-                            return;
-                        }
-                    }
-
-                    fire_error_callbacks(&callbacks, &error_for_callback);
+                if !run.retry_policy.should_retry(attempt) {
+                    run.fail(error, &error_for_callback, cx);
                     return;
                 }
+                let delay_ms = run.retry_policy.delay_for_attempt(attempt);
+
+                if !run.step_or_settle(&error_for_callback, cx, MutationResource::increment_retry) {
+                    return;
+                }
+
+                if delay_ms > 0 {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(delay_ms))
+                        .await;
+                }
+
+                if !run.step_or_settle(&error_for_callback, cx, MutationResource::prepare_retry) {
+                    return;
+                }
+
+                attempt += 1;
             }
         }
+    }
+}
+
+impl<V, T, E> MutationRun<V, T, E>
+where
+    V: 'static,
+    T: Clone + 'static,
+    E: Clone + 'static,
+{
+    fn update_if_current(
+        &self,
+        entity: &gpui::Entity<MutationResource<V, T, E>>,
+        cx: &mut gpui::AsyncApp,
+        write: impl FnOnce(
+            &mut MutationResource<V, T, E>,
+            &mut gpui::Context<MutationResource<V, T, E>>,
+        ),
+    ) -> bool {
+        let mut current = false;
+        entity.update(cx, |resource, cx| {
+            if self.captured_generation != resource.generation() || !resource.is_loading() {
+                return;
+            }
+            current = true;
+            write(resource, cx);
+        });
+        current
+    }
+
+    fn succeed(&self, data: T, cx: &mut gpui::AsyncApp) {
+        let Some(entity) = self.weak.upgrade() else {
+            if let Some(ref cb) = self.callbacks
+                && let Some(ref f) = cb.on_settled
+            {
+                f(None, None);
+            }
+            return;
+        };
+
+        let mut data_for_callback: Option<T> = None;
+        let wrote = self.update_if_current(&entity, cx, |resource, cx| {
+            data_for_callback = self
+                .callbacks
+                .as_ref()
+                .is_some_and(|cb| cb.on_success.is_some() || cb.on_settled.is_some())
+                .then(|| data.clone());
+            resource.complete_success_at(data, crate::client::current_time_ms());
+            resource.reset_retry_count();
+            cx.notify();
+            #[cfg(feature = "persist")]
+            cx.default_global::<crate::client::CacheMutation>();
+        });
+
+        if !wrote {
+            self.settle_with_resource_error(&entity, cx);
+            return;
+        }
+
+        // Fire outside the entity borrow so callbacks can call entity.update().
+        if let Some(ref cb) = self.callbacks {
+            if let Some(ref d) = data_for_callback
+                && let Some(ref f) = cb.on_success
+            {
+                f(d);
+            }
+            if let Some(ref f) = cb.on_settled {
+                f(data_for_callback.as_ref(), None);
+            }
+        }
+    }
+
+    fn step_or_settle(
+        &self,
+        error_for_callback: &Option<E>,
+        cx: &mut gpui::AsyncApp,
+        step: fn(&mut MutationResource<V, T, E>),
+    ) -> bool {
+        let Some(entity) = self.weak.upgrade() else {
+            fire_error_callbacks(&self.callbacks, error_for_callback);
+            return false;
+        };
+        let current = self.update_if_current(&entity, cx, |resource, _cx| step(resource));
+        if !current {
+            self.settle_with_resource_error(&entity, cx);
+        }
+        current
+    }
+
+    fn fail(&self, error: E, error_for_callback: &Option<E>, cx: &mut gpui::AsyncApp) {
+        if let Some(entity) = self.weak.upgrade() {
+            let wrote = self.update_if_current(&entity, cx, |resource, cx| {
+                resource.complete_failure_at(error, crate::client::current_time_ms());
+                resource.reset_retry_count();
+                cx.notify();
+                #[cfg(feature = "persist")]
+                cx.default_global::<crate::client::CacheMutation>();
+            });
+            if !wrote {
+                self.settle_with_resource_error(&entity, cx);
+                return;
+            }
+        }
+
+        fire_error_callbacks(&self.callbacks, error_for_callback);
+    }
+
+    fn settle_with_resource_error(
+        &self,
+        entity: &gpui::Entity<MutationResource<V, T, E>>,
+        cx: &gpui::AsyncApp,
+    ) {
+        let terminal = terminal_error(entity, cx);
+        fire_error_callbacks(&self.callbacks, &terminal);
     }
 }
 

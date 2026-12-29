@@ -167,7 +167,7 @@ impl<
             };
             let resource = entity.read(cx);
             out.push(MutationDiagnostic {
-                key: resource.key().map(|k| k.to_path()),
+                key: resource.key().map(crate::core::QueryKey::to_path),
                 status: resource.status(),
                 retry_count: resource.retry_count(),
             });
@@ -181,7 +181,10 @@ impl<
                 continue;
             };
             let resource = entity.read(cx);
-            out.push((resource.key().map(|k| k.to_path()), resource.status()));
+            out.push((
+                resource.key().map(crate::core::QueryKey::to_path),
+                resource.status(),
+            ));
         }
     }
 }
@@ -246,7 +249,7 @@ mod tests {
             let tracked: Vec<_> = bucket
                 .all_entities()
                 .iter()
-                .map(|e| e.entity_id())
+                .map(gpui::Entity::entity_id)
                 .collect();
             for entity in &entities[..3] {
                 assert!(!tracked.contains(&entity.entity_id()));
@@ -313,7 +316,7 @@ mod tests {
             let tracked: Vec<_> = bucket
                 .all_entities()
                 .iter()
-                .map(|e| e.entity_id())
+                .map(gpui::Entity::entity_id)
                 .collect();
             assert!(!tracked.contains(&a.entity_id()), "reset A evicted first");
             assert!(tracked.contains(&b.entity_id()), "completed B survives");
@@ -347,7 +350,7 @@ mod tests {
             let tracked: Vec<_> = bucket
                 .all_entities()
                 .iter()
-                .map(|e| e.entity_id())
+                .map(gpui::Entity::entity_id)
                 .collect();
             for entity in &entities[..3] {
                 assert!(!tracked.contains(&entity.entity_id()));

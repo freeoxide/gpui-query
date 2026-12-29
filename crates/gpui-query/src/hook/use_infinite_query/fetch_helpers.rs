@@ -5,7 +5,7 @@ use gpui::{BorrowAppContext as _, Context, Entity};
 use crate::client::QueryClient;
 use crate::core::InfiniteQueryResource;
 
-use super::fetch_runners::{PageDirection, run_fetch_page_with_id};
+use super::fetch_runners::{PageDirection, PageFetch, run_fetch_page_with_id};
 use crate::hook::current_time_ms;
 
 /// If a fetch is already in flight, its signal is cancelled and the new request supersedes it.
@@ -102,7 +102,13 @@ pub(super) fn spawn_page_fetch<T, E, C, F, Fut>(
         let retry_policy = entity.read_with(cx, |r, _| r.retry_policy().clone());
         let task: gpui::Task<()> = cx.spawn(async move |_this, cx| {
             let _running = running;
-            run_fetch_page_with_id(&weak, &fetcher, request_id, &retry_policy, cx, direction).await;
+            let run = PageFetch {
+                entity: &weak,
+                request_id,
+                retry_policy: &retry_policy,
+                direction,
+            };
+            run_fetch_page_with_id(run, &fetcher, cx).await;
         });
         entity.update(cx, |r, _| r.set_current_task(task));
     }

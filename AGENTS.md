@@ -104,7 +104,8 @@ Binding on every change; violations are review-blocking.
 
 ## Conventions
 
-- Tests are inline under `crates/gpui-query/src/tests/`, feature-gated per module. Naming: `core_*` = layer, `integration_*` = cross-layer, `property_tests` = proptest.
+- Lints live in `[workspace.lints]` and `clippy.toml`: 100 lines, 5 parameters and complexity 15 per function, nesting 5, no `unwrap` outside tests, no `unsafe`. Split the code instead of raising a limit; `#[expect]` is only for a public signature that cannot change.
+- Tests are inline under `src/tests/` of `gpui-query` (feature-gated per module) and `gpui-query-http`. Naming: `core_*` = layer, `integration_*` = cross-layer, `property_tests` = proptest.
 - Shared deps declared once in `[workspace.dependencies]` (serde, serde_json, gpui = "0.3.0", gpui_platform = "0.3.0"); consume via `{ workspace = true }`.
 - Author identity is `authors = ["hmziqrs"]` in every published crate (no email).
 - Commits are conventional lower-case: `chore:`, `fix:`, `feat:`, `ci:`.
