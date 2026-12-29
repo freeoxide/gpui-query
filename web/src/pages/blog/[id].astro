@@ -1,8 +1,8 @@
 ---
 import { render, type CollectionEntry } from "astro:content";
 import { prevNext, relatedPosts } from "@hmziqrs/brand-core/content";
-import { docsTocFromMarkdown } from "@hmziqrs/brand-core/docs-reference";
 import { ogPathFor } from "@hmziqrs/brand-core/og";
+import { tocFrom } from "@hmziqrs/brand-core/scroll-spy";
 import { postJsonLd } from "@hmziqrs/brand-core/structured-data";
 import PostArticle from "#brand/blocks/content/post-article.astro";
 import Site from "#src/layouts/Site.astro";
@@ -20,7 +20,7 @@ export async function getStaticPaths() {
 
 const { entry } = Astro.props;
 const { id, data } = entry;
-const { Content } = await render(entry);
+const { Content, headings } = await render(entry);
 const path = site.link(`/blog/${id}`);
 const all = await Promise.all((await blogEntries()).map(async (post) => ({ id: post.id, ...(await postItem(post)) })));
 const relatedIds = relatedPosts(
@@ -49,7 +49,7 @@ const indexed = (await siteIndex()).find((item) => item.path === path);
   <PostArticle
     post={await postItem(entry)}
     url={`${site.url}${path}`}
-    toc={docsTocFromMarkdown(entry.body ?? "")}
+    toc={tocFrom(headings)}
     author={site.author}
     back={{ label: "All posts", href: site.link("/blog") }}
     related={all.filter((post) => relatedIds.includes(post.id))}

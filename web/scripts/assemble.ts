@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const dist = fileURLToPath(new URL("../dist", import.meta.url));
 const pagefind = join(dist, "pagefind");
-const unusedBundle = /^pagefind-(ui|component-ui|highlight|modular-ui|worker)\./;
+const unusedBundle = /^pagefind-(ui|component-ui|highlight|modular-ui)\./;
 const revalidate = "  Cache-Control: public, max-age=0, must-revalidate\n";
 
 for (const name of readdirSync(pagefind)) {

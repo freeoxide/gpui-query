@@ -1,7 +1,8 @@
 ---
 import { getCollection, render, type CollectionEntry } from "astro:content";
-import { docsForLocale, docsTocFromMarkdown } from "@hmziqrs/brand-core/docs-reference";
+import { docsForLocale } from "@hmziqrs/brand-core/docs-reference";
 import { OG_SIZE, ogPathFor } from "@hmziqrs/brand-core/og";
+import { tocFrom } from "@hmziqrs/brand-core/scroll-spy";
 import { twinPath } from "@hmziqrs/brand-core/site-index";
 import { docsJsonLd } from "@hmziqrs/brand-core/structured-data";
 import Docs from "#src/layouts/Docs.astro";
@@ -23,7 +24,7 @@ const docs = docsForLocale(await docsSite(), site.lang);
 const page = docs.pages[entry.id === "index" ? "" : entry.id];
 if (!page) throw new Error(`No docs page for ${entry.id}`);
 
-const { Content } = await render(entry);
+const { Content, headings } = await render(entry);
 const path = docsPath(entry.id);
 const trail = [{ name: "Docs", url: "/docs/" }, ...(page.slug ? [{ name: page.title, url: path }] : [])];
 ---
@@ -31,7 +32,7 @@ const trail = [{ name: "Docs", url: "/docs/" }, ...(page.slug ? [{ name: page.ti
 <Docs
   site={docs}
   page={page}
-  toc={docsTocFromMarkdown(entry.body ?? "", site.lang)}
+  toc={tocFrom(headings)}
   path={path}
   trail={entry.data.group ? [{ label: entry.data.group }] : []}
   meta={{
