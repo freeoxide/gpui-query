@@ -108,7 +108,7 @@ fn on_scroll_to_top(&mut self, cx: &mut Context<Self>) {
 
 This is useful for chat interfaces or timelines that grow in both directions. `has_previous_page` starts `false` in both directions, so setting `FetchDirection::Bidirectional` does not by itself enable backward fetching. Call `set_has_previous_page(true)` or complete a fetch whose result has `has_more = true` before `fetch_previous_page_infinite` will fetch. `Bidirectional` only changes what `reset()` restores the flags to.
 
-## InfiniteQueryResource\<T, E\>
+## InfiniteQueryResource
 
 The core state container. It holds pages in a `VecDeque<Arc<T>>` and tracks fetch status, error state, and direction flags.
 
