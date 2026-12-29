@@ -13,7 +13,7 @@ if (secondOpenMs > swrTtlMs || thirdOpenMs < swrTtlMs + fetchMs || thirdOpenMs >
 
 export type MomentId = "requested" | "shown" | "shared" | "stale" | "retried" | "updated" | "dropped";
 
-export interface Moment {
+interface Moment {
   id: MomentId;
   at: string;
   name: string;
@@ -91,7 +91,7 @@ export const visibleFrom = (first: MomentId, last: MomentId = first): string => 
 
 export type BarTone = "window" | "empty" | "fresh" | "stale" | "unused" | "request" | "failed";
 
-export interface Bar {
+interface Bar {
   lane: number;
   from: MomentId;
   to: MomentId;

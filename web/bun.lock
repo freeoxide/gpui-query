@@ -9,7 +9,6 @@
         "@hmziqrs/brand-core": "0.7.0",
         "@hmziqrs/brand-textures": "0.7.0",
         "@inlang/paraglide-js": "3.5.1",
-        "@lucide/astro": "^1.48.0",
         "@tailwindcss/vite": "^4.3.5",
         "astro": "^7.5.2",
         "tailwindcss": "^4.3.5",
