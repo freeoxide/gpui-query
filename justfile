@@ -1,15 +1,20 @@
-# gpui-query
-# Run these with: just <recipe>
-
 set positional-arguments
 
-# Default: list available recipes
+# List available recipes
 default:
     @just --list
 
-# ---- Tests ----
+# Run everything rust.yml runs, except the apt install
+check: _lint test release-check wasm-check
 
-# Run all tests with every feature combination
+_lint:
+    cargo fmt --all -- --check
+    cargo clippy -p gpui-query --no-default-features --features core --all-targets -- -D warnings
+    cargo clippy -p gpui-query --no-default-features --features client --all-targets -- -D warnings
+    cargo clippy -p gpui-query --no-default-features --features hook --all-targets -- -D warnings
+    RUSTDOCFLAGS="-D warnings" cargo doc --all-features --no-deps
+
+# Run all tests with all features
 test:
     cargo test --all-features
 
@@ -17,37 +22,38 @@ test:
 test-feature feature:
     cargo test --features "{{ feature }}"
 
-# Run the release-profile gate (mirrors the cargo-release job in Cargo Test CI)
+# Release-profile build and clippy (the rust.yml release job)
 release-check:
-    cargo fmt --all -- --check
-    cargo clippy -p gpui-query --no-default-features --features core --all-targets -- -D warnings
-    cargo clippy -p gpui-query --no-default-features --features client --all-targets -- -D warnings
-    cargo clippy -p gpui-query --no-default-features --features hook --all-targets -- -D warnings
     cargo build --all-features --release
     cargo clippy --all-features --all-targets --release -- -D warnings
 
-# ---- Wasm ----
-
-# Verify the wasm compile boundary (mirrors the Wasm Check CI workflow):
-# core-only main crate + http satellite (with and without reqwest) for
-# wasm32-unknown-unknown, then the native all-features build
+# Build core and the http satellite for wasm32 (the rust.yml wasm job)
 wasm-check:
     cargo build --target wasm32-unknown-unknown -p gpui-query --no-default-features --features core
     cargo build --target wasm32-unknown-unknown -p gpui-query-http
     cargo build --target wasm32-unknown-unknown -p gpui-query-http --features reqwest
-    cargo build --all-features
-
-# ---- Website (Astro) ----
 
 # Install web dependencies
 web-install:
     cd web && bun install
 
-# Build the website (marketing, blog, and /docs/** — output in dist)
+# Run all web gates from web.yml, in order
+web-check:
+    cd web && bun run fmt:check
+    cd web && bun run lint
+    cd web && bun run brand:check:source
+    cd web && bun run i18n:check
+    cd web && bun run typecheck
+    cd web && bun run test
+    cd web && bun run build
+    cd web && bun run brand:check
+    cd web && bun run doctor
+
+# Build the website into web/dist
 web-build:
     cd web && bun run build
 
-# Start the web dev server (Astro, port 3000)
+# Start the web dev server on port 3000
 web-dev:
     cd web && bun run dev
 
@@ -55,15 +61,13 @@ web-dev:
 web-preview:
     cd web && bun run preview
 
-# ---- CI Workflows ----
-
 # Trigger a manual crate publish for a given tag (e.g. just publish v0.1.1)
 publish tag:
     gh workflow run "Publish Crate (Manual)" --field tag="{{ tag }}"
 
-# Manually trigger the Deploy Website workflow
+# Manually trigger the Website workflow, which deploys from master
 deploy:
-    gh workflow run "Deploy Website"
+    gh workflow run "Website"
 
 # Check status of recent workflow runs
 ci-status:
@@ -77,14 +81,11 @@ ci-watch run_id:
 ci-logs run_id:
     gh run view {{ run_id }} --log
 
-# ---- Releases ----
-
 # Open the GitHub releases page
 releases:
     open "https://github.com/freeoxide/gpui-query/releases"
 
-# Create a new release: bumps version in CHANGELOG, commits, and pushes
-# Usage: just release 0.1.2
+# Commit the newest CHANGELOG section and push master to start the release (e.g. just release 0.1.2)
 release version:
     @echo "Preparing release {{ version }}..."
     @first="$(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)\].*/\1/p' CHANGELOG.md | head -n 1)" && [ "$first" = "{{ version }}" ] || (echo "Error: the newest CHANGELOG section is [$first], not [{{ version }}]. Add a [{{ version }}] section at the top." && exit 1)
@@ -93,8 +94,6 @@ release version:
     git commit -m "chore: release v{{ version }}"
     git push origin master
     @echo "Pushed. The Changelog Release workflow will handle the rest: tag, GitHub Release, publish, deploy."
-
-# ---- Secrets ----
 
 # Set CARGO_REGISTRY_TOKEN (prompts for the token value)
 set-cargo-token:
