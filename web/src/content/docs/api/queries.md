@@ -468,7 +468,7 @@ pub enum QueryFetchMode {
 }
 ```
 
-Set through `QueryOptions::force()`. `Normal` is the default. `Force` bypasses cache freshness checks and starts a new fetch, except under `RequestPolicy::IgnoreWhileLoading`: a request already in flight still blocks it, and the call returns `IgnoredWhileLoading`.
+Set through `QueryOptions::force()`. `Normal` is the default. `Force` bypasses cache freshness checks and starts a new fetch, except under `RequestPolicy::IgnoreWhileLoading`: a request already in flight still blocks it, and the call returns `IgnoredWhileLoading`. A `use_query` mount starts nothing while a fetch is already loading, even with `force()`.
 
 ## QueryKey
 

@@ -24,6 +24,7 @@ Install `gpui-query` for everyday app work; add `gpui-query-extensions` when you
 Both skills live in the repo under [`skills/`](https://github.com/freeoxide/gpui-query/tree/master/skills). Copy them into your user-level skills directory so they're available in every project:
 
 ```sh
+mkdir -p ~/.claude/skills
 cp -R skills/gpui-query skills/gpui-query-extensions ~/.claude/skills/
 ```
 

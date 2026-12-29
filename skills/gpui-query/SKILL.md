@@ -125,7 +125,7 @@ let (entity, _sub) = use_query_with_policy(
 | `refetch_on_mount` field | `Never` skips the mount fetch unless `force()` is set. `IfStale` and the default `Always` fetch on mount when not already loading: a fresh `Success` short-circuits, while `Idle`, stale or expired `Success`, and `Failure` refetch. |
 | `refetch_on_window_focus` / `refetch_on_reconnect` fields | Deprecated, never had an effect. Window-focus and reconnect refetching are not implemented. |
 
-**Imperative refetch** on an existing entity (button click, timer, after invalidation): `fetch_query(&entity, || async { ... }, cx)`. Variants: `fetch_query_with_policy` (server-wins) and `fetch_query_with_signal` (`FnOnce(QuerySignal) -> Fut`; **no retries** because `FnOnce` is consumed on first call).
+**Imperative refetch** on an existing entity (button click, timer; a no-op while the data is fresh, so call `invalidate_queries` first to force it): `fetch_query(&entity, || async { ... }, cx)`. Variants: `fetch_query_with_policy` (server-wins) and `fetch_query_with_signal` (`FnOnce(QuerySignal) -> Fut`; **no retries** because `FnOnce` is consumed on first call).
 
 ## use_mutation
 
@@ -186,15 +186,14 @@ Behavior:
 **Optimistic update pattern**: write to the cache before the mutation resolves, then invalidate/refetch on settle:
 
 ```rust
-// Before mutate: prime the cache so the UI updates instantly.
+// Before mutate: add the user to the cached list so the UI updates instantly.
 cx.update_global::<gpui_query::QueryClient, _>(|c, cx| {
-    c.set_query_data::<Vec<User>, MyError>(
-        "users",
-        vec![User { name: name.clone(), ..Default::default() }],  // optimistic
-        cx,
-    );
+    let mut users = c.get_query_data::<Vec<User>, MyError>(&"users".into(), cx).unwrap_or_default();
+    users.push(User { name: name.clone(), ..Default::default() });
+    c.set_query_data::<Vec<User>, MyError>("users", users, cx);
 });
-// On settle: call invalidate_queries from a cx.observe on the mutation entity.
+// On settle, in a cx.observe on the mutation entity: invalidate_queries, then
+// fetch_query if the list is on screen.
 ```
 
 `set_query_data` saves the previous data and resets the query to the client's default policies until the hook mounts again; the resource exposes `rollback_to_previous()` if you need to undo on failure.

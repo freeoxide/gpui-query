@@ -82,7 +82,7 @@ let entity = client.resource_with_policies::<Vec<Notification>, MyError>(
 
 ## Request deduplication
 
-When multiple parts of your app request the same key at the same time, the `RequestPolicy` decides what happens.
+A view that mounts while its query is already loading joins the running fetch. For an explicit fetch, such as `fetch_query`, during a running one, the `RequestPolicy` decides what happens.
 
 ### LatestWins (default)
 
@@ -145,7 +145,7 @@ The [QueryClient](/docs/api/query-client/) has bulk methods that operate across 
 
 ### Invalidation
 
-`invalidate_queries` clears cache freshness on matching resources. Each refetches on its next mount or `fetch_query`. It does not cancel in-flight requests.
+`invalidate_queries` clears cache freshness on matching resources. Each refetches on its next mount or `fetch_query`. It does not cancel in-flight requests, and a fetch that is already running still lands as fresh. To replace it, call `fetch_query` right after invalidating.
 
 ```rust
 cx.update_global::<QueryClient, _>(|client, cx| {

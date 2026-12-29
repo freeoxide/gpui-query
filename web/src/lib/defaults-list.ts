@@ -13,7 +13,7 @@ export const defaults = [
   { value: "No retry", what: "A failed mutation is not repeated", option: "MutationOptions::retry_policy" },
   {
     value: "Latest wins",
-    what: "A second request for the same query replaces the running one",
+    what: "A fetch_query call during a fetch replaces it",
     option: "QueryOptions::request_policy",
   },
   { value: minutes(unusedMs), what: "Data that no view uses is kept", option: "QueryClient::with_gc_time" },

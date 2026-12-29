@@ -136,7 +136,7 @@ fn example(client: &mut QueryClient, cx: &mut gpui::App) {
 
 - **`Exact`** when you know the full key (for example, after a mutation that updates a single record). `invalidate_queries(Exact(&["users", "42"]))` marks only that user stale; it refetches on its next mount or `fetch_query`.
 - **`Prefix`** when a mutation affects a family of resources. For example, after creating a user, `invalidate_queries(Prefix(&["users"]))` marks the users list and every cached user stale; each refetches on its next mount or `fetch_query`, since invalidation itself starts no request.
-- **`All`** for global resets, most commonly on logout: `remove_queries(All)` clears the cache, and `reset_queries(All)` clears data and cancels in-flight requests.
+- **`All`** for global resets, most commonly on logout. Use `reset_queries(All)`: it clears the data, cancels running requests and updates mounted views. `remove_queries(All)` leaves the data in views that are open. If you [persist the cache](/docs/guides/persistence/#clear-saved-data), clear the saved copy too.
 
 ## Patterns
 

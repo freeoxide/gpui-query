@@ -107,7 +107,7 @@ What you got for free:
 | Stale-write protection | Store + drop the task       | Two-phase `accept_current_request` guard           |
 | Cancellation on re-fetch | Store + drop the task     | Signal-always; `LatestWins` cancels the old signal |
 | Cache                  | None / hand-rolled          | `QueryClient` + `CachePolicy`, shared across views |
-| Dedup of identical in-flight requests | None        | `IgnoreWhileLoading` request policy                |
+| Dedup of identical in-flight requests | None        | A view that mounts during a fetch joins it         |
 | Retry on failure       | Hand-rolled loop            | `RetryPolicy` (3 retries, exponential, default)    |
 | Re-render filtering | Every `cx.notify` counts | `QueryObserver` skips same-status bookkeeping, wakes on status or data change |
 | Navigating back        | Refetch                     | Cache hit within TTL                               |
@@ -131,7 +131,7 @@ With `QueryClient` set as a global, every `use_query` call with the same key res
 cx.set_global(gpui_query::QueryClient::new());
 ```
 
-That cache is also what makes bulk operations possible: `invalidate_queries(Prefix(&["users"]))` marks the whole users subtree stale in one call, and `remove_queries(All)` clears the cache on logout. With raw `cx.spawn` you have no central registry, so there is nothing to invalidate or clear.
+That cache is also what makes bulk operations possible: `invalidate_queries(Prefix(&["users"]))` marks the whole users subtree stale in one call, and `reset_queries(All)` clears the data on logout. With raw `cx.spawn` you have no central registry, so there is nothing to invalidate or clear.
 
 ## Imperative control without the boilerplate
 

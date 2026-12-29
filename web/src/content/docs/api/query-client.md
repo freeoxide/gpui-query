@@ -318,4 +318,4 @@ Rust's type system treats `Entity<QueryResource<User>>` and `Entity<QueryResourc
 
 Each bucket is stored as a type-erased `Box<dyn ErasedBucket>` trait object keyed by `TypeId` of `(T, E)`; mutation buckets use the analogous `ErasedMutationBucket`. Both erased traits are crate-private implementation details, not public API. Bulk operations like `invalidate_queries` iterate across all buckets through the trait, without needing to know the concrete types. Typed access methods like `resource::<User, MyError>()` downcast to the correct bucket.
 
-This means `invalidate_queries` with `QueryKeyFilter::All` touches every query regardless of its data type. It keeps the data. After a logout, use `reset_queries`, which clears it.
+This means `invalidate_queries` with `QueryKeyFilter::All` touches every query regardless of its data type. It keeps the data. After a logout, use `reset_queries`, which clears it, and [clear the saved copy](/docs/guides/persistence/#clear-saved-data) if you persist the cache.

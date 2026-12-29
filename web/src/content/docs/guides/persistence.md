@@ -156,6 +156,18 @@ The combined `hydrate` function still exists and delegates over the pair. It is 
 
 Entries older than `max_age`, excluded by `filter`, or without a matching deserializer are skipped. A snapshot whose `version` does not match `PERSIST_VERSION` returns `PersistError::VersionMismatch`.
 
+## Clear saved data
+
+`reset_queries` clears the cache in memory, but the saved copy can stay: right after a restore, the driver has saved nothing yet and sees no change to write. On logout, also save an empty snapshot:
+
+```rust
+use gpui_query::client::{PersistError, PersistSnapshot, Persister};
+
+async fn clear_saved<P: Persister>(persister: &P) -> Result<(), PersistError> {
+    persister.save(&PersistSnapshot::new()).await
+}
+```
+
 ## Reference adapter: FilePersister
 
 The companion crate [`gpui-query-persist`](https://crates.io/crates/gpui-query-persist) ships a disk adapter, so you usually do not implement `Persister` yourself:
