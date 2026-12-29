@@ -91,6 +91,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: publish-main
+    if: github.ref == 'refs/heads/master'
     environment: prod
     concurrency:
       group: web-deploy
