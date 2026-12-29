@@ -57,7 +57,7 @@ The `mutator` closure receives the variables and must return a `Future<Output = 
 ```rust
 use gpui_query::mutate;
 
-mutate(&self.create_user, NewUser { name: "Alice" }, |vars| async move {
+mutate(&self.create_user, NewUser { name: "Alice".into() }, |vars| async move {
     let request = async move {
         let resp = reqwest::Client::new()
             .post("https://api.example.com/users")
@@ -99,7 +99,7 @@ use gpui_query::{mutate_with_callbacks, MutationCallbacks};
 
 mutate_with_callbacks(
     &self.create_user,
-    NewUser { name: "Alice" },
+    NewUser { name: "Alice".into() },
     |vars| async move {
         Ok::<User, MyError>(create_user(vars).await)
     },
@@ -132,7 +132,7 @@ Same trigger as `mutate`, but the mutator receives `&V` borrowed from the stored
 ```rust
 use gpui_query::mutate_by_ref;
 
-mutate_by_ref(&self.create_user, NewUser { name: "Alice" }, |vars| {
+mutate_by_ref(&self.create_user, NewUser { name: "Alice".into() }, |vars| {
     let name = vars.name.clone();
     async move { Ok::<User, MyError>(create_user(name).await) }
 }, cx);
@@ -159,7 +159,7 @@ pub fn mutate_arc<V, T, E, C, F, Fut>(
 pub fn use_mutation_state<V, T, E, C>(cx: &mut Context<C>) -> Vec<Entity<MutationResource<V, T, E>>>
 ```
 
-Returns a snapshot of all `MutationResource` entities matching the `(V, T, E)` type triple registered in the global `QueryClient`. Useful for devtools or status bars that need to observe all mutations of a particular kind across the entire app.
+Returns a snapshot of all `MutationResource` entities matching the `(V, T, E)` type triple registered in the global `QueryClient`. Useful for devtools. A mutation leaves this list when it has been idle or settled for the [GC time](/docs/guides/caching/#garbage-collection) (twice that after a success), even while a view holds it, and a later `mutate` does not add it back.
 
 Returns an empty `Vec` if no mutations exist for that type triple or if no `QueryClient` is set up.
 

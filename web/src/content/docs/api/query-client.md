@@ -41,7 +41,7 @@ cx.set_global(client);
 fn resource<T, E>(&mut self, key: impl Into<QueryKey>, cx: &mut App) -> Entity<QueryResource<T, E>>
 ```
 
-Get or create a `QueryResource<T, E>` entity for the given key. The key is generic: `&str`, `String`, `[&str; N]`, `Vec<&str>`, `Vec<String>`, and `QueryKey` all convert. If a resource already exists for that key and type pair, it returns the existing entity. Otherwise it creates a new one with the client's default policies.
+Get or create a `QueryResource<T, E>` entity for the given key. The key is generic: `&str`, `String`, `[&str; N]`, `Vec<&str>`, `Vec<String>`, and `QueryKey` all convert. If a resource already exists for that key and type pair, it returns the existing entity. Otherwise it creates a new one. Either way the entity takes the client's default policies, replacing any that a hook set. `set_query_data` and `prepare_fetch_query` do the same; the next mount of the hook sets its own policies again.
 
 ```rust
 use gpui::BorrowAppContext;
@@ -63,7 +63,7 @@ fn resource_with_policies<T, E>(
 ) -> Entity<QueryResource<T, E>>
 ```
 
-Same as `resource`, but with explicit per-resource policies that override the client defaults.
+Same as `resource`, but with explicit policies. They replace the policies of an existing entity too.
 
 ### `query`
 

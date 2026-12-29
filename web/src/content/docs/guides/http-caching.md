@@ -79,7 +79,7 @@ use gpui_query_http::{HttpCache, ReqwestBackend};
 let backend = ReqwestBackend::from_client(client);
 let cache: HttpCache<ReqwestBackend> = HttpCache::new(backend);
 
-let (body, policy, meta) = cache.fetch("/api/users/42").await?;
+let (body, policy, meta) = cache.fetch("https://api.example.com/users/42").await?;
 ```
 
 `HttpCache::fetch(&self, url: &str) -> Result<(Bytes, CachePolicy, Option<CacheMeta>), HttpError>` returns the body, the policy in effect for this response, and the cached `CacheMeta` when the entry is cacheable.

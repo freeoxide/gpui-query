@@ -81,7 +81,7 @@ For tests or a disabled mode, `NoopPersister` persists nothing and loads an empt
 
 ## Save with persist_with
 
-`QueryClient::persist_with(persister, opts, cx)` observes cache mutations and, after a short debounce, collects a fresh snapshot and calls `persister.save`. Bursts coalesce into one save per window. It returns a `PersistHandle`. Hold it for as long as you want saves to continue; dropping it stops scheduling new saves (one save already waiting on its timer may still finish).
+`QueryClient::persist_with(persister, opts, cx)` observes cache mutations and, after a short debounce, collects a fresh snapshot and calls `persister.save`. Bursts coalesce into one save per window. It returns a `PersistHandle`. Hold it for as long as you want saves to continue; dropping it stops new changes from being saved. A save that is already waiting may still finish, and one that fails keeps retrying.
 
 ```rust
 use std::time::Duration;
@@ -188,9 +188,6 @@ If you fetch over HTTP, you can attach opaque metadata to a fetched value with `
 - **Continuously, debounced**: for long-running apps that may be killed without a clean shutdown. The default 500ms debounce keeps write volume bounded.
 - **On quit**: `persist_with` does not flush when the app quits, so a change made inside the last debounce window can be lost. Save `collect_persist_snapshot` yourself if that matters.
 - **Scoped**: use `PersistFilter::Prefix` to persist only a subtree (e.g. user data, not ephemeral feed pages).
-
-> [!TIP]
-> Sanitize errors before they reach persistence. A `QueryError` built from a raw server response can carry tokens or connection strings. See [Error handling: Error sanitization](/docs/guides/error-handling/#error-sanitization).
 
 ## Next steps
 

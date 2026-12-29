@@ -21,8 +21,8 @@ Do NOT reach for them for ephemeral in-memory state, or if you only need client-
 
 ```toml
 [dependencies]
-gpui      = "0.3.0"
-gpui_platform = "0.3.0"
+gpui = "0.3.0"            # gpui-query 0.3.1 and older: use "0.2.2" here
+gpui_platform = "0.3.0"   # gpui-query 0.3.1 and older: remove this line
 gpui-query = { version = "0.3.1", features = ["persist"] }   # enables persist layer
 
 # HTTP cache (optional reqwest backend):
@@ -33,8 +33,6 @@ gpui-query-persist = "0.1"
 ```
 
 The `persist` feature is `client + hook + dep:serde_json + dep:thiserror`. `gpui-query-persist` hard-depends on `persist + client + hook`. `gpui-query-http`'s `reqwest` feature pulls `reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }`. With `default-features = false`, reqwest drops its own defaults (`default-tls` = native-tls, plus `charset`, `http2`, `macos-system-configuration`) and only rustls TLS is added back. Cookies and gzip/brotli/deflate compression are opt-in reqwest features that were **never** on by default; enable them on your own `reqwest::Client` if you need them.
-
-The gpui 0.3 lines above are for versions after 0.3.1. Versions up to 0.3.1 build against gpui 0.2.2 and have no `gpui_platform`.
 
 On macOS, `gpui_platform` needs the Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`) unless its `runtime_shaders` feature is on. `gpui-query-http` (core-only) needs neither.
 
@@ -259,7 +257,7 @@ use gpui::{App, BorrowAppContext as _, Global};
 use gpui_query::client::{
     hydrate_with_snapshot, load_persisted, PersistFilter, PersistHandle, PersistOptions, QueryClient,
 };
-use gpui_query::core::{CachePolicy, Fetched, QueryError, QueryKey, RequestPolicy};
+use gpui_query::core::{CachePolicy, Fetched, QueryError, QueryResource, RequestPolicy};
 use gpui_query::hook::{use_query_with_policy, QueryOptions};
 use gpui_query_persist::FilePersister;
 use serde::{Deserialize, Serialize};
@@ -313,8 +311,11 @@ fn bootstrap(cx: &mut App) {
 Then a consuming component fetches as usual; a real fetch completion bumps `CacheMutation`, which the driver observes and saves:
 
 ```rust
-fn render_users<V: 'static>(cx: &mut gpui::Context<V>) {
-    let (_entity, _sub) = use_query_with_policy::<Users, QueryError, _, _, _>(
+// Call from the view's `new` and store both parts: dropping the `Subscription` stops re-renders.
+fn users_query<V: 'static>(
+    cx: &mut gpui::Context<V>,
+) -> (gpui::Entity<QueryResource<Users, QueryError>>, gpui::Subscription) {
+    use_query_with_policy(
         QueryOptions::new(["users", "all"])
             .cache_policy(CachePolicy::Ttl { ttl_ms: 60_000 })
             .request_policy(RequestPolicy::LatestWins),
@@ -324,7 +325,7 @@ fn render_users<V: 'static>(cx: &mut gpui::Context<V>) {
             Ok(Fetched::new(Users(resp)))
         },
         cx,
-    );
+    )
 }
 
 async fn fetch_users() -> Result<Vec<User>, QueryError> { Ok(vec![]) }
@@ -486,9 +487,9 @@ The request is built **synchronously** (no `.await`), with `If-None-Match` / `If
 ## Full HTTP example: HttpCache inside a with_policy fetcher
 
 ```rust
-use gpui_query::core::{CachePolicy, Fetched, QueryError};
+use gpui_query::core::{Fetched, QueryError, QueryResource};
 use gpui_query::hook::{use_query_with_policy, QueryOptions};
-use gpui_query_http::{HttpCache, ReqwestBackend, cache_policy_from_headers};
+use gpui_query_http::{HttpCache, ReqwestBackend};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -502,8 +503,10 @@ static TOKIO: std::sync::LazyLock<tokio::runtime::Runtime> =
 static HTTP_CACHE: std::sync::LazyLock<HttpCache<ReqwestBackend>> =
     std::sync::LazyLock::new(|| HttpCache::new(ReqwestBackend::from_client(reqwest::Client::new())));
 
-fn fetch_releases<V: 'static>(cx: &mut gpui::Context<V>) {
-    let (entity, _sub) = use_query_with_policy::<Release, QueryError, _, _, _>(
+fn releases_query<V: 'static>(
+    cx: &mut gpui::Context<V>,
+) -> (gpui::Entity<QueryResource<Release, QueryError>>, gpui::Subscription) {
+    use_query_with_policy(
         QueryOptions::new(["releases", "latest"]),
         |_signal| {
             async move {
@@ -529,8 +532,7 @@ fn fetch_releases<V: 'static>(cx: &mut gpui::Context<V>) {
             }
         },
         cx,
-    );
-    // entity.read(cx) ...
+    )
 }
 ```
 

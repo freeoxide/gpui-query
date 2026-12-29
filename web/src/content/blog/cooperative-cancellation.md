@@ -1,6 +1,6 @@
 ---
 title: "Cooperative cancellation in gpui-query"
-description: "What QuerySignal is, why cancellation in Rust has to be cooperative, and where your fetchers should check the flag so abandoned queries stop early."
+description: "What QuerySignal is, why cancellation in Rust has to be cooperative, and where your fetchers should check the flag so superseded queries stop early."
 date: "2026-04-08"
 category: Concurrency
 art: request
@@ -76,4 +76,4 @@ async fn fetch_users(signal: QuerySignal) -> Result<Vec<User>, MyError> {
 
 `QuerySignal` is an `Arc<AtomicBool>`: cheap to clone and lock-free to read. Check `is_cancelled()` between the steps of a long fetcher. Resets, manual cancels, and `LatestWins` all go through the same signal.
 
-If your fetcher never checks the signal, nothing breaks. It won't stop early. Treat the signal as a contract between your fetcher and the client: honor it, and abandoned queries cost you almost nothing.
+If your fetcher never checks the signal, nothing breaks. It won't stop early. Treat the signal as a contract between your fetcher and the client: honor it, and a superseded query stops at its next check. Closing a view does not set the signal: the fetch finishes into the cache.

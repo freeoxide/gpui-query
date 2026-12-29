@@ -73,7 +73,7 @@ Set a cap that fits your UI with `max_pages(n)`, or call `unbounded_pages()` to 
 
 ## Errors and rendering
 
-`QueryError` now works with `?` and `anyhow`. Call `QueryError::sanitized()` where you convert server responses, so tokens do not reach logs or [DevTools](/docs/advanced/devtools/).
+`QueryError` now works with `?` and `anyhow`. Call `QueryError::sanitized()` where you convert server responses, so tokens do not reach logs.
 
 Retry attempts no longer re-render the view, so you can remove your own "did the status change?" guards.
 

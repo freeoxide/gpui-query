@@ -84,7 +84,7 @@ impl MyView {
 
 ## ObserverConfig
 
-`ObserverConfig::notify_on_status_change_only` controls the dedup behavior. It defaults to `true`. Set it to `false` to get unconditional notifications on every entity mutation:
+`ObserverConfig::notify_on_status_change_only` controls the dedup behavior. It defaults to `true`. Set it to `false` to re-render every time the entity notifies:
 
 ```rust
 use gpui_query::client::{Observer, ObserverConfig};
@@ -103,7 +103,7 @@ fn example(entity: gpui::Entity<QueryResource<T, E>>, cx: &mut gpui::Context<()>
 }
 ```
 
-Use unconditional mode only when you need to react to non-status fields (a custom retry counter you display inline, for example). It is strictly more re-renders.
+Use it only when you notify the entity yourself after changing a field other than status or data. Retry ticks do not notify, so it does not show them. It is strictly more re-renders.
 
 ## `Option<Subscription>`
 

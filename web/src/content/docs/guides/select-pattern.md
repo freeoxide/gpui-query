@@ -87,7 +87,7 @@ Notifications that wrote no data, the common case, cost nothing. A data write co
 
 ## Many views from one cache
 
-Because the source data is shared, you can attach several mapped resources to the same underlying query, each with its own transform:
+You can derive several values from one query, each with its own transform:
 
 ```rust
 use gpui_query::core::SelectTransform;
@@ -97,7 +97,7 @@ let names  = SelectTransform::new(|users: &Vec<String>| users.clone());
 let first  = SelectTransform::new(|users: &Vec<String>| users.first().cloned());
 ```
 
-All three read from the same cached `Vec<String>`. Each `MappedQueryResource` stores only an `Arc<T>` to the shared source plus its own transform closure.
+All three share one cached query and one request. Each `use_query_select` call keeps its own clone of the data in an `Arc<T>`, next to its transform closure.
 
 ## Cost notes
 
@@ -109,7 +109,7 @@ All three read from the same cached `Vec<String>`. Each `MappedQueryResource` st
   // reuse `derived` below instead of calling .data() again
   ```
 
-- The mapped entity notifies observers only when the source writes data, so derived views re-render at the cadence of data writes, not of status changes. Retry counts or status flips that leave data untouched cause no extra churn; a refetch that returns identical content still counts as a write.
+- The mapped entity notifies only when the source writes data, and a refetch that returns identical content counts as a write. The query subscription in the same result also re-renders the view when the status changes. Retry counts cause no re-render.
 
 ## Next steps
 

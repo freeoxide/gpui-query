@@ -51,7 +51,7 @@ The fields:
 | `cache_policy` | Label from the configured `CachePolicy`: `"No cache"`, `"Cache TTL 60s"`, or `"Stale-while-revalidate TTL 60s stale 60s"`. |
 | `cache_age_ms` | Age in milliseconds of the last completed request, success or failure. `None` when no completed request is on record: never fetched, seeded via `set_query_data`, or invalidated. That does not mean the resource holds no data. |
 | `cache_hits` | How many times this resource returned cached data instead of fetching. |
-| `retry_count` | How many retries the running fetch has attempted. It returns to 0 when the fetch ends. |
+| `retry_count` | How many retries the running fetch has attempted. It returns to 0 when the fetch succeeds or fails. |
 
 ## Basic usage
 
@@ -93,7 +93,7 @@ Diagnostics are type-erased (`key` is a plain string), so a key prefix is the cl
 
 ### Check whether your TTL is right
 
-Use `cache_age_ms` to figure out how old cached data is. It is already an age in milliseconds, so there is no clock to read. If data is consistently stale, your `CachePolicy::Ttl { ttl_ms }` might be too long. If `cache_hits` is zero across the board, your TTL might be too short and every read triggers a refetch.
+Use `cache_age_ms` to figure out how old cached data is. It is already an age in milliseconds, so there is no clock to read. If data is consistently stale, your `CachePolicy::Ttl { ttl_ms }` might be too long. If `cache_hits` is zero across the board, your TTL might be too short, so every mount refetches.
 
 ```rust
 for q in &diag.queries {

@@ -197,7 +197,7 @@ cx.update_global::<gpui_query::QueryClient, _>(|c, cx| {
 // On settle: call invalidate_queries from a cx.observe on the mutation entity.
 ```
 
-`set_query_data` saves the previous data; the resource exposes `rollback_to_previous()` if you need to undo on failure.
+`set_query_data` saves the previous data and resets the query to the client's default policies until the hook mounts again; the resource exposes `rollback_to_previous()` if you need to undo on failure.
 
 ## use_infinite_query
 
@@ -379,7 +379,7 @@ client.set_query_data::<Vec<User>, MyError>("users", data, cx)      // creates r
 client.invalidate_queries(&filter, cx)   // clears last_updated_at; DATA RETAINED but now stale -> next mount or fetch_query refetches
 client.reset_queries(&filter, cx)        // back to Idle, clears data/error
 client.remove_queries(&filter)           // drops entries entirely (no cx needed)
-client.cancel_queries(&filter, cx)       // cooperative-cancel in-flight (signal.cancel() + mark_ignored_result)
+client.cancel_queries(&filter, cx)       // cooperative-cancel in-flight (signal.cancel(); a late result is ignored)
 ```
 `invalidate_queries` is the workhorse after a mutation: it marks matching keys stale so the next `use_query` mount or `fetch_query` refetches, without dropping the cached value (avoids a loading flash).
 
@@ -429,7 +429,7 @@ let sub = QueryObserver::new(&entity)
     .observe(cx)?;   // Option<Subscription>: None if entity already dropped
 ```
 
-**Re-renders fire only when `observable_status()` or the data changes.** `increment_retry()` / `prepare_retry()` (status stays `Loading`) and `set_current_task` do NOT re-render; this is why a 3-retry mutation doesn't paint 3 times. Set `notify_on_status_change_only: false` to get a notify on every entity mutation.
+**Re-renders fire only when `observable_status()` or the data changes.** `increment_retry()` / `prepare_retry()` (status stays `Loading`) and `set_current_task` do NOT re-render; this is why a 3-retry mutation doesn't paint 3 times. Set `notify_on_status_change_only: false` to re-render on every `cx.notify()` of the entity; retry ticks do not call it.
 
 **Subscription retention is mandatory.** A hook's returned `Subscription` must outlive the component's interest; dropping it detaches the observer and the component stops reacting. `use_query_select` returns **two** subscriptions (query + mapped observer); store both, usually as a tuple field.
 
@@ -441,7 +441,7 @@ let sub = QueryObserver::new(&entity)
 - **Subscription drop kills observation.** Every hook returns `(Entity, Subscription)`; `use_query_select` returns a 3-tuple with two subs. Bind them as struct fields (`_subscription`), not temporaries, or the component freezes after first render.
 - **Unmounting mid-fetch.** The fetch keeps running and its result goes into the cache; the `QuerySignal` is not set. Under `NoCache` or `with_gc_time(0)` the query is dropped with its last handle and the result is silently discarded. Call `cancel_queries` if closing a view should stop the work.
 - **`QueryResource::new` starts with `no_retries()`.** The `use_query` hook installs the real `RetryPolicy` from options; if you construct resources directly (or call `fetch_query` on a manually-made entity), set it yourself via `entity.update(cx, |r, _| r.set_retry_policy(p))`.
-- **Mutations are not retained.** A mutation lives as long as a view holds it. GC unregisters a settled one from `use_mutation_state` by completion time: `Success` after twice the GC time, `Failure` after the GC time.
+- **Mutations are not retained.** A mutation lives as long as a view holds it. GC unregisters one from `use_mutation_state` even while a view holds it: `Success` after twice the GC time, `Failure` and never-run `Idle` after the GC time. A later `mutate` does not register it again.
 - **`mutate` is a no-op when Loading.** The check+`begin` is atomic inside one `entity.update`; a racing second call cannot slip through. If you need to replace an in-flight mutation, cancel or reset first.
 - **`max_pages` default is bounded.** `InfiniteQueryOptions` defaults to `Some(50)`. `ForwardOnly` (default direction) starts `has_next_page = true` as an assumption; the fetcher's `has_more` is what flips it false.
 - **`MappedQueryResource::data()` re-runs the transform every call.** No output cache. Bind the result to a local once per render.

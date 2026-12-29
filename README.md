@@ -94,7 +94,7 @@ Keep the `Subscription` on the view. Dropping it stops re-renders.
 - `use_query` retries 3 times with exponential backoff. Mutations do not retry.
 - A new request for a key replaces the one in flight. The fetcher's `QuerySignal` tells the old one to stop.
 - Successful data that no view uses stays cached for about 10 minutes after it was last fetched or opened, so reopening the view does not start from an empty loading state. `QueryClient::with_gc_time` changes the window, and `0` drops a query with its last view.
-- Infinite queries keep at most 50 pages.
+- Infinite queries keep at most 50 pages. A reopened one starts again from the first page if its pages are stale.
 
 ## docs
 

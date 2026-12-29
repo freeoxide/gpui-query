@@ -26,12 +26,13 @@ The crate pulls in [gpui-query](https://crates.io/crates/gpui-query) with the `p
 
 ## Quick start
 
-Hand a `FilePersister` to `QueryClient::persist_with` when your app starts. Saves stop when the returned `PersistHandle` drops, so keep it in a global.
+Register a serializer for each data type you want on disk, then hand a `FilePersister` to `QueryClient::persist_with` when your app starts. Saves stop when the returned `PersistHandle` drops, so keep it in a global.
 
 ```rust,no_run
 use gpui::{BorrowAppContext, Global};
 use gpui_platform::application;
 use gpui_query::client::{PersistHandle, PersistOptions, QueryClient};
+use gpui_query::core::QueryError;
 use gpui_query_persist::FilePersister;
 
 struct Persistence {
@@ -41,7 +42,9 @@ struct Persistence {
 impl Global for Persistence {}
 
 application().run(|cx| {
-    cx.set_global(QueryClient::new());
+    let mut client = QueryClient::new();
+    client.register_serializer::<Vec<String>, QueryError>(|names| serde_json::json!(names));
+    cx.set_global(client);
 
     let persister = FilePersister::json("cache/gpui-query.json");
 
@@ -51,6 +54,8 @@ application().run(|cx| {
     cx.set_global(Persistence { _handle });
 });
 ```
+
+To load the data back, also register a deserializer and hydrate before `persist_with`. See [Restore on cold start](https://gpui-query.freeoxide.com/docs/guides/persistence/#restore-on-cold-start).
 
 ### Constructors
 

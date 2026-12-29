@@ -112,7 +112,7 @@ The crate is split into four layers, each behind a feature flag:
 
 - `core` is a serde-only state machine with no framework coupling. `QueryResource`, `MutationResource`, `CachePolicy`, `RetryPolicy`, and `QueryKey` live here. You can use this layer in any Rust project.
 - `client` is the default feature. It adds `QueryClient`, a GPUI `Global` that owns type-partitioned storage. It handles garbage collection, cache invalidation, observers, and devtools diagnostics.
-- `hook` provides the declarative hooks (`use_query`, `use_mutation`, `use_infinite_query`) that wire the client into GPUI views. All hooks return `(Entity, Subscription)` tuples.
+- `hook` provides the declarative hooks (`use_query`, `use_mutation`, `use_infinite_query`) that wire the client into GPUI views. They return an `(Entity, Subscription)` tuple; `use_query_select` returns both of its entities and subscriptions.
 - `persist` adds the async `Persister` trait, `QueryClient::persist_with` (debounced snapshot saves), the free `hydrate` function, and typed (de)serializer registries to restore a warm cache on cold start. A ready-made disk adapter ships in the companion [`gpui-query-persist`](https://crates.io/crates/gpui-query-persist) crate.
 
 ## What you get
