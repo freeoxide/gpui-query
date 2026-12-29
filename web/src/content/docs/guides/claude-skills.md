@@ -50,4 +50,4 @@ To pin a skill to a single repo instead of every project, drop it into that proj
 
 ## Updating
 
-The skills track gpui-query v0.3.1 (essentials) and the v0.1.0 satellites (extensions). Each skill is a single `SKILL.md` with no other dependencies, so re-running the install command above after a `cargo update` refreshes them.
+Each skill names the crate versions it covers. A skill is a single `SKILL.md` with no other dependencies, so re-running the install command above after a `cargo update` refreshes them.

@@ -563,8 +563,8 @@ The older `QueryPersister` trait and `QueryClient::dehydrate` / `persist` / `res
 
 ## Pointers
 
-- Persistence guide: `https://gpui-query.freeoxide.com/docs/guides/persistence`
-- HTTP caching guide: `https://gpui-query.freeoxide.com/docs/guides/http-caching`
-- Cache policies deep-dive: `https://gpui-query.freeoxide.com/docs/blog/cache-policies-explained`
+- Persistence guide: `https://gpui-query.freeoxide.com/docs/guides/persistence/`
+- HTTP caching guide: `https://gpui-query.freeoxide.com/docs/guides/http-caching/`
+- Cache policies deep-dive: `https://gpui-query.freeoxide.com/blog/cache-policies-explained/`
 - Crate docs: `https://docs.rs/gpui-query`, `https://docs.rs/gpui-query-http`, `https://docs.rs/gpui-query-persist`
 - RFC 9111 (Cache-Control): `https://www.rfc-editor.org/rfc/rfc9111`
