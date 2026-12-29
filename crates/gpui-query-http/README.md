@@ -20,7 +20,7 @@ The default feature set is library-agnostic: parse headers and bring your own `H
 gpui-query-http = { version = "0.1.0", features = ["reqwest"] }
 ```
 
-The usage examples also reference `gpui-query` (for `core::{CachePolicy, Fetched}`) and the `http` crate (for `HeaderMap`). Add them alongside if you haven't: `cargo add gpui-query http`.
+The usage examples also reference `gpui-query` (for `core::{CachePolicy, Fetched}`) and the `http` crate (for `HeaderMap`). Add them alongside if you haven't: `cargo add gpui-query http`, plus `cargo add reqwest@0.12` for the `ReqwestBackend` examples.
 
 ## What it does
 

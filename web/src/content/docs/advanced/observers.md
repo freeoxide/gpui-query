@@ -52,7 +52,7 @@ cx.observe(&upgraded, move |_, entity, cx| {
 });
 ```
 
-The result: `increment_retry()` / `prepare_retry()` calls (status stays `Loading`) no longer trigger re-renders. A same-status data write, such as `set_query_data` refreshing `Success` data, still re-renders: queries and infinite queries track a live data epoch, while `MutationResource` keeps the constant default and stays status-only. Your view re-renders on the transitions that matter: `Idle → LoadingEmpty → Success`, `Success → LoadingWithData → Success`, `Loading → Failure`, and so on.
+`increment_retry()` and `prepare_retry()` calls (status stays `Loading`) do not trigger re-renders. A same-status data write, such as `set_query_data` refreshing `Success` data, still re-renders: queries and infinite queries track a live data epoch, while `MutationResource` keeps the constant default and stays status-only. Your view re-renders on the transitions that matter: `Idle → LoadingEmpty → Success`, `Success → LoadingWithData → Success`, `Loading → Failure`, and so on.
 
 ## Creating and observing
 

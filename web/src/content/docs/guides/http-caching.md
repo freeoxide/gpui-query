@@ -11,6 +11,13 @@ The companion crate `gpui-query-http` turns your server's HTTP cache headers int
 cargo add gpui-query-http
 ```
 
+The examples that use `ReqwestBackend` also need its feature and `reqwest` itself:
+
+```sh
+cargo add gpui-query-http --features reqwest
+cargo add reqwest@0.12
+```
+
 ## Server wins
 
 A fetcher normally returns `Result<T, E>` and the resource keeps whatever `CachePolicy` the caller asked for. When the server knows better (it sent `Cache-Control: max-age=30`, after all), return `Result<Fetched<T>, E>` from a `*_with_policy` hook and the server's policy overrides the caller's on success.

@@ -15,7 +15,7 @@ cargo add gpui-query-persist
 gpui-query-persist = "0.1.0"
 ```
 
-The crate pulls in [gpui-query](https://crates.io/crates/gpui-query) with the `persist`, `client`, and `hook` features already enabled, plus `dirs`, `tempfile`, `bincode`, `serde`, and `serde_json`.
+The crate pulls in [gpui-query](https://crates.io/crates/gpui-query) with the `persist`, `client`, and `hook` features already enabled, plus `dirs`, `tempfile`, `bincode`, `serde`, and `serde_json`. Version 0.1.0 resolves to a gpui-query on gpui 0.2.2, where an app starts with `Application::new().run(...)`. Later versions use gpui 0.3 and `gpui_platform`, as the examples here do.
 
 ## What it does
 

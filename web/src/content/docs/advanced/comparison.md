@@ -50,7 +50,7 @@ impl UserView {
         let task = cx.spawn(async move |this, cx| {
             let result = fetch_user(id).await;
             // If the view was unmounted, this is a no-op.
-            // If a newer fetch started, this write still lands — stale-write bug
+            // If a newer fetch started, this write still lands: a stale-write bug
             // unless you also thread a request id and check it here.
             this.update(cx, |view, cx| {
                 view.loading = false;

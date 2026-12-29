@@ -83,7 +83,7 @@ let n: Option<usize> = count.read(cx).data();
 2. Seeds a `MappedQueryResource<T, U, E>` with the query's current data (one clone into an `Arc<T>`).
 3. Observes the source entity and gates on its data epoch, a count of data writes rather than value changes. A notification that wrote no data (a retry tick, a pure status flip) does nothing at all; any data write re-stores via one `T` clone into a fresh `Arc` and notifies, including a refetch that returns identical content.
 
-The upshot: notifications that wrote no data, the common case, cost nothing. A data write costs one `T` clone into a fresh `Arc`, identical content included. The transform itself is applied lazily, on every `data()` call.
+Notifications that wrote no data, the common case, cost nothing. A data write costs one `T` clone into a fresh `Arc`, identical content included. The transform itself is applied lazily, on every `data()` call.
 
 ## Many views from one cache
 
