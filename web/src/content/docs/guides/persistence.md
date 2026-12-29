@@ -16,7 +16,7 @@ Persistence lets your app start with data already in the cache instead of an emp
 
 ## How it fits together
 
-The cache stores type-erased buckets, so persistence has to move typed data (`Vec<User>`, `Config`, …) through an opaque shape. gpui-query splits that into seven pieces:
+The cache stores type-erased buckets, so persistence has to move typed data (`Vec<User>`, `Config`, …) through an opaque shape. gpui-query splits that into these pieces:
 
 | Piece | Role |
 | ----- | ---- |
@@ -185,8 +185,8 @@ If you fetch over HTTP, you can attach opaque metadata to a fetched value with `
 
 ## When to persist
 
-- **On app shutdown**: the simplest correct strategy. `persist_with`'s debounce lands a final flush shortly after the last mutation; drop the handle on quit.
 - **Continuously, debounced**: for long-running apps that may be killed without a clean shutdown. The default 500ms debounce keeps write volume bounded.
+- **On quit**: `persist_with` does not flush when the app quits, so a change made inside the last debounce window can be lost. Save `collect_persist_snapshot` yourself if that matters.
 - **Scoped**: use `PersistFilter::Prefix` to persist only a subtree (e.g. user data, not ephemeral feed pages).
 
 > [!TIP]

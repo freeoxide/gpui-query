@@ -50,8 +50,6 @@ impl UserView {
         let task = cx.spawn(async move |this, cx| {
             let result = fetch_user(id).await;
             // If the view was unmounted, this is a no-op.
-            // If a newer fetch started, this write still lands: a stale-write bug
-            // unless you also thread a request id and check it here.
             this.update(cx, |view, cx| {
                 view.loading = false;
                 match result {
@@ -70,7 +68,7 @@ struct User;
 async fn fetch_user(_: u64) -> Result<User, std::convert::Infallible> { Ok(User) }
 ```
 
-That is one resource, one view, no cache, no retry, and it already has a latent stale-write bug. Add a second view that needs the same user and you are either refetching or hand-rolling a shared cache.
+That is one resource, one view, no cache and no retry. Add a second view that needs the same user and you are either refetching or hand-rolling a shared cache.
 
 ### gpui-query
 
@@ -106,7 +104,7 @@ What you got for free:
 | ---------------------- | --------------------------- | ------------------------------------------------- |
 | Loading state          | Manual flag + `cx.notify`   | `QueryStatus::LoadingEmpty` on the resource        |
 | Error state            | Manual `Option<String>`     | `E` on the resource, typed, `QueryError` default  |
-| Stale-write protection | Hand-rolled request id      | Two-phase `accept_current_request` guard           |
+| Stale-write protection | Store + drop the task       | Two-phase `accept_current_request` guard           |
 | Cancellation on re-fetch | Store + drop the task     | Signal-always; `LatestWins` cancels the old signal |
 | Cache                  | None / hand-rolled          | `QueryClient` + `CachePolicy`, shared across views |
 | Dedup of identical in-flight requests | None        | `IgnoreWhileLoading` request policy                |

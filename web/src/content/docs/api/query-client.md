@@ -87,7 +87,7 @@ Return all query entities for a specific `(T, E)` type pair. Returns an empty ve
 fn get_query_data<T, E>(&self, key: &QueryKey, cx: &App) -> Option<T>
 ```
 
-Clone the stored data for the given key. Returns `None` if no resource exists for the key, the entity was collected, or the resource has not completed a fetch.
+Clone the stored data for the given key. Returns `None` if no resource exists for the key, the entity was collected, or the resource holds no data.
 
 ### `with_query_data`
 

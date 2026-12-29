@@ -91,9 +91,9 @@ Keep the `Subscription` on the view. Dropping it stops re-renders.
 ## defaults
 
 - Data is fresh for 60 seconds. `CachePolicy` can change that to another TTL, stale-while-revalidate, or no caching.
-- Queries retry 3 times with exponential backoff. Mutations do not retry.
+- `use_query` retries 3 times with exponential backoff. Mutations do not retry.
 - A new request for a key replaces the one in flight. The fetcher's `QuerySignal` tells the old one to stop.
-- Successful data stays cached for 10 minutes after its last view closes, so reopening the view does not start from an empty loading state. `QueryClient::with_gc_time` changes the window, and `0` drops a query with its last view.
+- Successful data that no view uses stays cached for about 10 minutes after it was last fetched or opened, so reopening the view does not start from an empty loading state. `QueryClient::with_gc_time` changes the window, and `0` drops a query with its last view.
 - Infinite queries keep at most 50 pages.
 
 ## docs

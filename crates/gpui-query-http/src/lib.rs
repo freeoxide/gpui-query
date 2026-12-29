@@ -151,7 +151,6 @@ fn split_cache_directives(raw: &str) -> impl Iterator<Item = &str> {
         let mut i = start;
         while i < bytes.len() {
             match bytes[i] {
-                // Skip the character after a backslash inside a quoted-string.
                 b'\\' if quoted => i += 1,
                 b'"' => quoted = !quoted,
                 b',' if !quoted => {

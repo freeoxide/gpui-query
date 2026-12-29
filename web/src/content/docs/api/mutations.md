@@ -90,7 +90,7 @@ pub fn mutate_with_callbacks<V, T, E, C, F, Fut>(
 )
 ```
 
-Identical to `mutate` but accepts a `MutationCallbacks` struct that fires on the final outcome. Callbacks run on the terminal outcome: first success, exhausted retries, or a mutation ended early by `cancel()`, `reset()`, or the entity being dropped. They do not fire on intermediate retry attempts.
+Identical to `mutate` but accepts a `MutationCallbacks` struct that fires on the final outcome. Callbacks run on the terminal outcome: first success, exhausted retries, or a mutation ended early by `cancel()` or `reset()`. They do not fire on intermediate retry attempts. Dropping the entity aborts the mutation, so do not rely on a callback then.
 
 This is where you invalidate query caches after a successful write:
 
@@ -286,8 +286,8 @@ let callbacks = MutationCallbacks::new()
 Each field is an `Option<Arc<...>>`: `on_success` is `Option<Arc<dyn Fn(&T) + Send + Sync>>`, `on_error` is `Option<Arc<dyn Fn(&E) + Send + Sync>>`, and `on_settled` is `Option<Arc<dyn Fn(Option<&T>, Option<&E>) + Send + Sync>>`. The builder methods accept any closure that is `Fn(..) + Send + Sync + 'static` and wrap it in an `Arc`.
 
 - **`on_success`** receives `&T`. Fires once on first success.
-- **`on_error`** receives `&E`. Fires once when the mutation ends in failure, whether retries were exhausted or the mutation was cancelled, reset, or dropped early.
-- **`on_settled`** receives `Option<&T>` and `Option<&E>`. Exactly one is `Some` on a normal success or failure; both can be `None` when the entity was dropped or reset mid-mutation. Fires after either `on_success` or `on_error`.
+- **`on_error`** receives `&E`. Fires once when the mutation ends in failure, whether retries ran out or `cancel()` stopped it.
+- **`on_settled`** receives `Option<&T>` and `Option<&E>`. Exactly one is `Some` on a normal success or failure; both are `None` when the entity was reset mid-mutation. Fires after either `on_success` or `on_error`.
 
 Callbacks fire on the final outcome only. Intermediate retry attempts do not trigger callbacks.
 

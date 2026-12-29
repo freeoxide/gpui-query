@@ -16,6 +16,8 @@ Failed fetches are retried automatically. A `RetryPolicy` says how many times to
 
 Queries default to retry because transient network failures are common and the user did not ask for the fetch, so silently retrying is the friendlier behavior. Mutations default to **no retries** because they are user-initiated and often destructive; silently re-running a "create" or "delete" on failure can duplicate or destroy data. Opt into mutation retry explicitly when you know it is safe.
 
+The query default comes from `QueryOptions`. `use_query_manual`, `use_query_manual_opts` and `use_query_unsignalled` do not read a retry policy, so their queries start with no retries. Call `set_retry_policy` on the resource to add some.
+
 ## RetryPolicy
 
 `RetryPolicy` is `Clone + Debug + Serialize + Deserialize`. Build one with the constructor and the chained builders:

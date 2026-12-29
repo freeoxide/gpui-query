@@ -213,7 +213,7 @@ Restoring through `set_query_data` notifies observers and marks the persist snap
 
 [QueryClient](/docs/api/query-client/) keeps a query after the last view using it closes. Reopen the view and fresh data is reused without a fetch, while stale data shows during the refetch. Prefetched data and values written with `set_query_data` stay cached the same way with no view mounted, and a fetch that is still running when its view closes finishes into the cache.
 
-How long an unused query stays depends on its state:
+How long an unused query stays depends on its state. The time counts from the last fetch or mount, or from the last sweep that found the query in use, not from the moment the view closes:
 
 | State | Kept for |
 | --- | --- |

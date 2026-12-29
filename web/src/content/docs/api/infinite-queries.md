@@ -108,7 +108,7 @@ fn on_scroll_to_top(&mut self, cx: &mut Context<Self>) {
 }
 ```
 
-This is useful for chat interfaces or timelines that grow in both directions. `has_previous_page` starts `false` in both directions, so setting `FetchDirection::Bidirectional` does not by itself enable backward fetching. Call `set_has_previous_page(true)` or complete a fetch whose result has `has_more = true` before `fetch_previous_page_infinite` will fetch. `Bidirectional` only changes what `reset()` restores the flags to.
+This is useful for chat interfaces or timelines that grow in both directions. `has_previous_page` starts `false` in both directions, so setting `FetchDirection::Bidirectional` does not by itself enable backward fetching. Call `set_has_previous_page(true)` before `fetch_previous_page_infinite` will fetch. `Bidirectional` only changes what `reset()` restores the flags to.
 
 ## InfiniteQueryResource
 
@@ -212,7 +212,7 @@ The guard proves the request was still current at acceptance time. This is the s
 
 **reset()** clears all pages, errors, and fetch state. The resource returns to `Idle`. The `max_pages` setting is preserved. The `has_next_page` flag resets according to `FetchDirection`: `true` for `ForwardOnly`, `false` for `Bidirectional`.
 
-**invalidate()** clears the `last_updated_at` timestamp without touching pages. `cache_age_ms()` returns `None` afterwards. No infinite-query code path reads that timestamp to gate or trigger fetching, unlike `QueryResource`'s freshness checks: `begin_fetch` never consults the cache policy. New pages load only when `use_infinite_query` mounts a resource still in `Idle`, or when you explicitly call `fetch_next_page_infinite`/`fetch_previous_page_infinite`.
+**invalidate()** clears the `last_updated_at` timestamp without touching pages. `cache_age_ms()` returns `None` afterwards. A mounted list does not refetch: `begin_fetch` never consults the cache policy. A list that no view uses is discarded instead, and the next mount starts again from the first page. Otherwise new pages load only when you explicitly call `fetch_next_page_infinite`/`fetch_previous_page_infinite`.
 
 ## FetchDirection
 
@@ -227,7 +227,7 @@ Controls the default assumptions for `has_next_page` and `has_previous_page` aft
 
 `ForwardOnly` (the default) sets `has_next_page` to `true` and `has_previous_page` to `false`. This is the right choice for feed-style pagination where you only append.
 
-`Bidirectional` sets both to `false`. The query will not fetch in either direction until you explicitly call `set_has_next_page(true)` or `set_has_previous_page(true)`, or until a successful fetch returns `has_more = true`.
+`Bidirectional` sets both to `false`. The query will not fetch in either direction until you call `set_has_next_page(true)` or `set_has_previous_page(true)`.
 
 ## InfiniteQueryOptions
 

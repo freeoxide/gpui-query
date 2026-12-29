@@ -239,7 +239,7 @@ fn fetch_query_with_signal<T, E, C, F, Fut>(
 
 Like `fetch_query`, but the fetcher receives a `QuerySignal`. The fetcher signature is `FnOnce(QuerySignal) -> Fut`.
 
-Because the closure is `FnOnce`, it is consumed on the first call. Retries are not possible. If you need retry logic, use `fetch_query` or `use_query` with a retry policy instead.
+Because the closure is `FnOnce`, it is consumed on the first call. Retries are not possible. If you need retry logic, use `use_query`, or `fetch_query` on a resource that has a [retry policy](/docs/guides/retry/#defaults).
 
 ```rust
 fn handle_refresh(&mut self, cx: &mut Context<MyView>) {

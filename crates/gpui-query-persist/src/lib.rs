@@ -3,6 +3,7 @@
 //! re-exported [`NoopPersister`] for tests and disabled modes.
 
 #![deny(missing_docs)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};

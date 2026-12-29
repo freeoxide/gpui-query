@@ -178,7 +178,7 @@ mutate_with_callbacks(
 
 Behavior:
 - **Concurrent guard:** `mutate` does an atomic check+`begin` inside one `entity.update`. If already `Loading`, the call is a no-op (no second in-flight mutation on the same entity).
-- **Drop safety net:** if the entity is dropped mid-mutation, `on_error` / `on_settled(None, None)` still fire so callers always get a terminal callback.
+- **Drop:** dropping the entity aborts the mutation, so do not rely on a callback then. `reset()` mid-mutation fires `on_settled(None, None)`.
 - **Hard-abort:** the task is stored via `set_current_task`; a replacement `mutate` or component unmount aborts the prior task.
 - `mutate_by_ref` / `mutate_arc`: mutator takes `&V` (borrowed from a stored `Arc<V>`), so the retry loop does **no `V::clone` per attempt**. `V: Clone` is still required (the initial `begin` stores one owned copy).
 - `use_mutation_state::<V,T,E,_>(cx)` returns all registered mutation entities of that type triple (for devtools / batch views).
@@ -384,7 +384,7 @@ client.cancel_queries(&filter, cx)       // cooperative-cancel in-flight (signal
 `invalidate_queries` is the workhorse after a mutation: it marks matching keys stale so the next `use_query` mount or read refetches, without dropping the cached value (avoids a loading flash).
 
 **GC and diagnostics:**
-- Retention: a query stays cached after its last view closes, so a remount finds the data. `Success` and still-running loads stay for twice the GC time (`Success` longer while a stale-while-revalidate policy can serve it), `Idle`/`Failure`/`Cancelled` for the GC time, `NoCache` not at all. A query in use is never collected. An infinite list is reused only while fresh.
+- Retention: a query stays cached after its last view closes, so a remount finds the data. `Success` and still-running loads stay for twice the GC time (`Success` longer while a stale-while-revalidate policy can serve it), `Idle`/`Failure`/`Cancelled` for the GC time, `NoCache` not at all. The time counts from the last fetch or mount, or the last sweep that found the query in use, not from the view closing. A query in use is never collected. An infinite list is reused only while fresh.
 - `client.gc(cx)` / `gc_with_time(now_ms, cx)`: sweep now. The client also sweeps on a timer while it holds unused queries, and every 64 operations (at most once a second), so you rarely call it.
 - Each `(T, E)` type holds at most 10,000 queries; past that, the oldest unused ones are evicted first.
 - `client.diagnostics(cx) -> ClientDiagnostic`: per-resource key/status/cache-age for devtools.

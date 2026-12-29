@@ -153,8 +153,8 @@ pub fn mutate<V, T, E, C, F, Fut>(
 }
 
 /// Callbacks fire on the terminal outcome only, outside any entity borrow (safe
-/// to call `entity.update()`); `on_error`/`on_settled` still fire if the entity
-/// drops mid-mutation.
+/// to call `entity.update()`). Dropping the entity aborts the run, so do not rely
+/// on a callback then.
 pub fn mutate_with_callbacks<V, T, E, C, F, Fut>(
     entity: &Entity<MutationResource<V, T, E>>,
     variables: V,
