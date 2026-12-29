@@ -27,7 +27,7 @@ bench = false
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true, optional = true }
-thiserror = { version = "2", optional = true }
+thiserror = { workspace = true, optional = true }
 gpui = { workspace = true, optional = true }
 
 # ahash's runtime-rng pulls getrandom, which hard-errors on wasm32-unknown-unknown;

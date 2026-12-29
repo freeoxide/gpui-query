@@ -144,7 +144,7 @@ fn completion_does_not_cancel_signal() {
 }
 
 #[test]
-fn c1_cancel_inflight_noop_when_idle() {
+fn cancel_inflight_noop_when_idle() {
     let mut r = resource();
     assert!(!r.cancel_inflight());
     assert_eq!(r.status(), QueryStatus::Idle);
@@ -153,7 +153,7 @@ fn c1_cancel_inflight_noop_when_idle() {
 }
 
 #[test]
-fn c1_cancel_inflight_terminal_state_and_late_completion_ignored() {
+fn cancel_inflight_terminal_state_and_late_completion_ignored() {
     let mut r = resource();
     let mut s = seq();
     let (rid, _) = begin(&mut r, &mut s, 100);
@@ -174,7 +174,7 @@ fn c1_cancel_inflight_terminal_state_and_late_completion_ignored() {
 }
 
 #[test]
-fn c1_cancel_inflight_retains_data_and_is_not_fresh() {
+fn cancel_inflight_retains_data_and_is_not_fresh() {
     let mut r = resource();
     let mut s = seq();
     let (rid, _) = begin(&mut r, &mut s, 100);
@@ -190,7 +190,7 @@ fn c1_cancel_inflight_retains_data_and_is_not_fresh() {
 }
 
 #[test]
-fn c1_infinite_cancel_inflight_noop_when_idle() {
+fn infinite_cancel_inflight_noop_when_idle() {
     let mut r = InfiniteQueryResource::<Vec<&'static str>>::new(
         QueryKey::from("c1-items"),
         CachePolicy::Ttl { ttl_ms: 60_000 },
@@ -202,7 +202,7 @@ fn c1_infinite_cancel_inflight_noop_when_idle() {
 }
 
 #[test]
-fn c1_infinite_cancel_inflight_without_pages_returns_to_idle() {
+fn infinite_cancel_inflight_without_pages_returns_to_idle() {
     let mut r = InfiniteQueryResource::<Vec<&'static str>>::new(
         QueryKey::from("c1-items"),
         CachePolicy::Ttl { ttl_ms: 60_000 },
@@ -227,7 +227,7 @@ fn c1_infinite_cancel_inflight_without_pages_returns_to_idle() {
 }
 
 #[test]
-fn c1_infinite_cancel_inflight_with_pages_returns_to_success() {
+fn infinite_cancel_inflight_with_pages_returns_to_success() {
     let mut r = InfiniteQueryResource::<Vec<&'static str>>::new(
         QueryKey::from("c1-items"),
         CachePolicy::Ttl { ttl_ms: 60_000 },

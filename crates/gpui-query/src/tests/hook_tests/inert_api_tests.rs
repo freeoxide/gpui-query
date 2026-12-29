@@ -315,7 +315,7 @@ fn test_refetch_on_mount_if_stale_refetches_failure(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn c1_failure_with_data_refetches_on_remount(cx: &mut TestAppContext) {
+fn failure_with_data_refetches_on_remount(cx: &mut TestAppContext) {
     setup_query_client(cx);
     let fetch_count = Arc::new(Mutex::new(0u32));
     let fc = fetch_count.clone();

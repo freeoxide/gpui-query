@@ -149,7 +149,7 @@ fn test_fetch_query_with_policy_overrides_on_refetch(cx: &mut TestAppContext) {
 
 #[cfg(feature = "persist")]
 #[gpui::test]
-fn c1_meta_without_query_client_reaches_success(cx: &mut TestAppContext) {
+fn meta_without_query_client_reaches_success(cx: &mut TestAppContext) {
     struct H {
         entity: Entity<QueryResource<&'static str, QueryError>>,
         _sub: gpui::Subscription,

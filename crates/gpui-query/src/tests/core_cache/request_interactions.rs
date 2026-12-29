@@ -55,7 +55,7 @@ fn ignore_while_loading_with_swr_still_serves_stale() {
 }
 
 #[test]
-fn c1_failure_with_data_is_not_fresh_and_refetches() {
+fn failure_with_data_is_not_fresh_and_refetches() {
     let mut r = QueryResource::new(
         "c1-failure-fresh",
         CachePolicy::Ttl { ttl_ms: 60_000 },

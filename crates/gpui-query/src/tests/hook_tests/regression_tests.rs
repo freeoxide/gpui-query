@@ -696,7 +696,7 @@ fn test_observer_stays_silent_on_retry_count_only_change(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn c1_cancel_late_completion_ignored_after_cancel_queries(cx: &mut TestAppContext) {
+fn cancel_late_completion_ignored_after_cancel_queries(cx: &mut TestAppContext) {
     setup_test(cx);
     let gate = Gate::new();
     let gate_for_fetch = gate.clone();
@@ -756,7 +756,7 @@ fn c1_cancel_late_completion_ignored_after_cancel_queries(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn c1_cancel_signal_honouring_fetcher_does_not_retry_after_cancel_queries(cx: &mut TestAppContext) {
+fn cancel_signal_honouring_fetcher_does_not_retry_after_cancel_queries(cx: &mut TestAppContext) {
     setup_test(cx);
     let gate = Gate::new();
     let gate_for_fetch = gate.clone();
@@ -809,7 +809,7 @@ fn c1_cancel_signal_honouring_fetcher_does_not_retry_after_cancel_queries(cx: &m
 }
 
 #[gpui::test]
-fn c1_dropped_entity_does_not_retry_after_backoff(cx: &mut TestAppContext) {
+fn dropped_entity_does_not_retry_after_backoff(cx: &mut TestAppContext) {
     setup_test(cx);
     let calls = Arc::new(Mutex::new(0u32));
     let calls_for_fetch = calls.clone();
@@ -849,7 +849,7 @@ fn c1_dropped_entity_does_not_retry_after_backoff(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn c1_cancel_infinite_err_restores_success_and_keeps_pages_after_cancel_queries(
+fn cancel_infinite_err_restores_success_and_keeps_pages_after_cancel_queries(
     cx: &mut TestAppContext,
 ) {
     setup_query_client(cx);
@@ -914,7 +914,7 @@ fn c1_cancel_infinite_err_restores_success_and_keeps_pages_after_cancel_queries(
 }
 
 #[gpui::test]
-fn c1_cancel_infinite_fetch_unwedges_ignore_while_loading(cx: &mut TestAppContext) {
+fn cancel_infinite_fetch_unwedges_ignore_while_loading(cx: &mut TestAppContext) {
     setup_query_client(cx);
     let gate = Gate::new();
     let gate_for_fetch = gate.clone();
@@ -1009,7 +1009,7 @@ fn c1_cancel_infinite_fetch_unwedges_ignore_while_loading(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn c1_loading_notify_fetch_query_wakes_observer(cx: &mut TestAppContext) {
+fn loading_notify_fetch_query_wakes_observer(cx: &mut TestAppContext) {
     setup_test(cx);
     let gate = Gate::new();
     let gate_for_fetch = gate.clone();
@@ -1070,7 +1070,7 @@ fn c1_loading_notify_fetch_query_wakes_observer(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn c1_loading_notify_fetch_next_page_wakes_observer(cx: &mut TestAppContext) {
+fn loading_notify_fetch_next_page_wakes_observer(cx: &mut TestAppContext) {
     setup_query_client(cx);
     let gate = Gate::new();
     let gate_for_fetch = gate.clone();
@@ -1141,7 +1141,7 @@ fn c1_loading_notify_fetch_next_page_wakes_observer(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn c1_loading_notify_prepare_fetch_query_wakes_observer(cx: &mut TestAppContext) {
+fn loading_notify_prepare_fetch_query_wakes_observer(cx: &mut TestAppContext) {
     setup_test(cx);
     struct H {
         entity: Entity<QueryResource<String, QueryError>>,

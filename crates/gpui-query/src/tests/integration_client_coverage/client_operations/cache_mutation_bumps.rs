@@ -39,7 +39,7 @@ fn zero_debounce() -> PersistOptions {
 }
 
 #[gpui::test]
-fn c1_persist_fetch_query_with_signal_success_saves(cx: &mut TestAppContext) {
+fn persist_fetch_query_with_signal_success_saves(cx: &mut TestAppContext) {
     setup_query_client(cx);
     let persister = RecordingPersister::default();
     let captured = persister.last_saved.clone();
@@ -88,7 +88,7 @@ fn c1_persist_fetch_query_with_signal_success_saves(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn c1_persist_reset_queries_flushes_removal(cx: &mut TestAppContext) {
+fn persist_reset_queries_flushes_removal(cx: &mut TestAppContext) {
     setup_query_client(cx);
     let persister = RecordingPersister::default();
     let captured = persister.last_saved.clone();

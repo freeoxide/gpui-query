@@ -81,35 +81,22 @@ pub fn cache_policy_from_headers(headers: &HeaderMap) -> Result<CachePolicy, Par
     let mut max_age: Option<Result<u64, ParseError>> = None;
     let mut swr: Option<Result<u64, ParseError>> = None;
 
-    for value in &headers.get_all(http::header::CACHE_CONTROL) {
-        let Ok(raw) = value.to_str() else {
-            continue;
+    for (name, val) in cache_directives(headers) {
+        let is_swr = name.eq_ignore_ascii_case("stale-while-revalidate");
+        let slot = if is_swr {
+            Some(&mut swr)
+        } else if name.eq_ignore_ascii_case("s-maxage") {
+            Some(&mut s_maxage)
+        } else if name.eq_ignore_ascii_case("max-age") {
+            Some(&mut max_age)
+        } else {
+            None
         };
-        for directive in split_cache_directives(raw) {
-            let directive = directive.trim();
-            if directive.is_empty() {
-                continue;
-            }
-            let (name, val) = match directive.split_once('=') {
-                Some((n, v)) => (n.trim(), Some(v.trim().trim_matches('"'))),
-                None => (directive, None),
-            };
-            let is_swr = name.eq_ignore_ascii_case("stale-while-revalidate");
-            let slot = if is_swr {
-                Some(&mut swr)
-            } else if name.eq_ignore_ascii_case("s-maxage") {
-                Some(&mut s_maxage)
-            } else if name.eq_ignore_ascii_case("max-age") {
-                Some(&mut max_age)
-            } else {
-                None
-            };
-            if let Some(slot) = slot
-                && slot.is_none()
-                && let Some(v) = val
-            {
-                *slot = Some(parse_secs(is_swr, v));
-            }
+        if let Some(slot) = slot
+            && slot.is_none()
+            && let Some(v) = val
+        {
+            *slot = Some(parse_secs(is_swr, v));
         }
     }
 
@@ -130,25 +117,23 @@ pub fn cache_policy_from_headers(headers: &HeaderMap) -> Result<CachePolicy, Par
 }
 
 pub(crate) fn cache_control_forbids_reuse(headers: &HeaderMap) -> bool {
-    for value in &headers.get_all(http::header::CACHE_CONTROL) {
-        let Ok(raw) = value.to_str() else {
-            continue;
-        };
-        for directive in split_cache_directives(raw) {
-            let directive = directive.trim();
-            if directive.is_empty() {
-                continue;
-            }
-            let name = match directive.split_once('=') {
-                Some((n, _)) => n.trim(),
-                None => directive,
-            };
-            if name.eq_ignore_ascii_case("no-store") || name.eq_ignore_ascii_case("no-cache") {
-                return true;
-            }
-        }
-    }
-    false
+    cache_directives(headers).any(|(name, _)| {
+        name.eq_ignore_ascii_case("no-store") || name.eq_ignore_ascii_case("no-cache")
+    })
+}
+
+fn cache_directives(headers: &HeaderMap) -> impl Iterator<Item = (&str, Option<&str>)> {
+    headers
+        .get_all(http::header::CACHE_CONTROL)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(split_cache_directives)
+        .map(str::trim)
+        .filter(|directive| !directive.is_empty())
+        .map(|directive| match directive.split_once('=') {
+            Some((name, value)) => (name.trim(), Some(value.trim().trim_matches('"'))),
+            None => (directive, None),
+        })
 }
 
 // Splits a `Cache-Control` value on commas outside quoted-strings, so a

@@ -48,11 +48,11 @@ fn test_cancel_queries_cancels_loading_requests(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn c1_cancel_queries_terminal_state_retains_data(cx: &mut TestAppContext) {
+fn cancel_queries_terminal_state_retains_data(cx: &mut TestAppContext) {
     setup_query_client(cx);
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let key = QueryKey::from("c1_cancel_data");
+            let key = QueryKey::from("cancel_data");
             let entity = client.resource::<String, QueryError>(key.clone(), cx);
             entity.update(cx, |r, _| r.apply_success("kept".to_string(), 1_000));
             let request_id = client
@@ -78,12 +78,12 @@ fn c1_cancel_queries_terminal_state_retains_data(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn c1_cancel_queries_wakes_observer(cx: &mut TestAppContext) {
+fn cancel_queries_wakes_observer(cx: &mut TestAppContext) {
     setup_query_client(cx);
     use gpui::AppContext as _;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let key = QueryKey::from("c1_cancel_observer");
+    let key = QueryKey::from("cancel_observer");
     let (entity, dummy) = cx.update(|cx| {
         let entity = cx.update_global::<QueryClient, _>(|client, cx| {
             client.resource::<String, QueryError>(key.clone(), cx)
