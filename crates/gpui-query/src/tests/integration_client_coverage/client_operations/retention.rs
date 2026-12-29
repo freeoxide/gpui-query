@@ -296,6 +296,44 @@ fn a_fetch_finishes_into_the_cache_after_its_view_closes(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn a_signal_fetch_finishes_into_the_cache_after_its_view_closes(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    let gate = Gate::new();
+    let executor = cx.executor();
+    let view = cx.new(|cx| {
+        let (entity, _subscription) =
+            use_query_manual(QueryKey::from("signal"), TTL, RequestPolicy::LatestWins, cx);
+        View {
+            entity,
+            _subscription,
+        }
+    });
+    view.update(cx, |view, cx| {
+        let gate = gate.clone();
+        fetch_query_with_signal(
+            &view.entity,
+            move |_signal| async move {
+                gate.wait(&executor).await;
+                Ok("late".to_string())
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    unmount(cx, view);
+
+    let fetches = Fetches::default();
+    let reopened = mount(cx, "signal", TTL, &fetches);
+    gate.release();
+    cx.executor().advance_clock(Duration::from_millis(5));
+    cx.run_until_parked();
+
+    assert_eq!(fetches.count(), 0);
+    let data = reopened.read_with(cx, |view, cx| view.entity.read(cx).data().cloned());
+    assert_eq!(data.as_deref(), Some("late"));
+}
+
+#[gpui::test]
 fn a_mount_fetches_when_a_prefetch_was_dropped_unfinished(cx: &mut TestAppContext) {
     setup_query_client(cx);
     with_client(cx, |client, cx| {

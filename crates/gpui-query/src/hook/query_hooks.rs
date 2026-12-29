@@ -315,6 +315,8 @@ pub fn fetch_query_with_signal<T, E, C, F, Fut>(
     let weak = entity.downgrade();
 
     cx.spawn(async move |_this, cx| {
+        // Moves the whole struct in: capturing single fields would drop its running token.
+        let fetch = fetch;
         let result = fetcher(fetch.signal.clone()).await;
 
         let now_ms = super::current_time_ms();
