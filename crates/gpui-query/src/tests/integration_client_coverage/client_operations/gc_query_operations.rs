@@ -5,21 +5,23 @@ use crate::core::*;
 use crate::tests::test_support::*;
 
 #[gpui::test]
-fn test_gc_with_zero_time_clamped_evicts_idle(cx: &mut TestAppContext) {
+fn test_gc_time_zero_drops_a_query_with_its_last_handle(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 0);
+    let entity = cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.resource::<String, QueryError>("gc_zero", cx)
+        })
+    });
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let _entity = client.resource::<String, QueryError>("gc_zero", cx);
+            client.gc_with_time(crate::client::current_time_ms() + 2_000, cx);
             assert_eq!(client.all_queries::<String, QueryError>().len(), 1);
 
-            let now = crate::client::current_time_ms();
-            client.gc_with_time(now + 2_000, cx);
-            assert_eq!(
-                client.all_queries::<String, QueryError>().len(),
-                0,
-                "Idle resource with no snapshot timestamp should be evicted once \
-                 its age (2000ms) exceeds the clamped gc_threshold (1000ms)"
-            );
+            drop(entity);
+            assert!(client.all_queries::<String, QueryError>().is_empty());
+
+            client.gc(cx);
+            assert_eq!(client.diagnostics(cx).query_count, 0);
         });
     });
 }
@@ -27,13 +29,16 @@ fn test_gc_with_zero_time_clamped_evicts_idle(cx: &mut TestAppContext) {
 #[gpui::test]
 fn test_gc_with_time_explicit_time_value(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
+    let now = crate::client::current_time_ms();
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let _e1 = client.resource::<String, QueryError>("gc_evict", cx);
-            let _e2 = client.resource::<String, QueryError>("gc_evict2", cx);
+            drop(client.resource::<String, QueryError>("gc_evict", cx));
+            drop(client.resource::<String, QueryError>("gc_evict2", cx));
             assert_eq!(client.all_queries::<String, QueryError>().len(), 2);
-
-            let now = crate::client::current_time_ms();
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
             client.gc_with_time(now + 500, cx);
             assert_eq!(
                 client.all_queries::<String, QueryError>().len(),
@@ -49,9 +54,12 @@ fn test_gc_with_time_explicit_time_value(cx: &mut TestAppContext) {
                 "Idle resources should be evicted at gc_with_time(now+100_000)"
             );
 
-            let _e3 = client.resource::<String, QueryError>("gc_big_time", cx);
+            drop(client.resource::<String, QueryError>("gc_big_time", cx));
             assert_eq!(client.all_queries::<String, QueryError>().len(), 1);
-
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
             client.gc_with_time(now + 100_000, cx);
             assert_eq!(
                 client.all_queries::<String, QueryError>().len(),
@@ -93,10 +101,12 @@ fn test_gc_runs_across_all_bucket_types(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let _q = client.resource::<String, QueryError>("q_gc", cx);
-
-            let _iq = client.infinite_resource::<String, QueryError>("iq_gc", cx);
-
+            drop(client.resource::<String, QueryError>("q_gc", cx));
+            drop(client.infinite_resource::<String, QueryError>("iq_gc", cx));
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
             let loading_mut = cx.new(|_| {
                 MutationResource::<String, User, QueryError>::new(RetryPolicy::no_retries())
             });

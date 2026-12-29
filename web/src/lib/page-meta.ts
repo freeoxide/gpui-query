@@ -1,30 +1,51 @@
-/**
- * Single source of truth for the "synthetic" index pages (Blog index and
- * Changelog), whose bodies are generated from data rather than authored as
- * MDX. Their title / SEO description / visible subtitle are shared between the
- * rendered .astro page and the .md/.txt alt generator (scripts/lib/pages.ts),
- * so the two can never drift.
- */
+import { standardNotFoundPage } from "@hmziqrs/brand-core/pages";
+import { pagesMessages } from "#brand/pages.ts";
+import site, { repo } from "#src/site";
 
-export interface PageMeta {
-  /** Bare page title (the .astro appends " - gpui-query" for <title>). */
-  title: string;
-  /** SEO meta description. */
-  description: string;
-  /** Visible subtitle under the H1; also the first line of the .md/.txt body. */
-  subtitle: string;
-}
+export const pageMeta = {
+  home: {
+    title: "gpui-query: data loading and caching for GPUI apps in Rust",
+    heading: "Load and cache data in GPUI apps",
+    description: site.description ?? "",
+  },
+  blog: {
+    title: "Blog",
+    lede: "Release notes and explanations of how gpui-query caches, retries and cancels.",
+    description:
+      "Posts about gpui-query: cache policies, cooperative cancellation in Rust, and what changes with each GPUI release.",
+  },
+  changelog: {
+    title: "Changelog",
+    description: "Every gpui-query release with its date: added features, changes, removals and fixes in each version.",
+  },
+  faq: {
+    title: "FAQ",
+    description:
+      "Answers about gpui-query: how it differs from TanStack Query, setting up QueryClient, cancellation, persistence and pagination.",
+  },
+} as const;
 
-export const blogIndexMeta: PageMeta = {
-  title: "Blog",
-  description:
-    "Deep dives on async state management for GPUI in Rust: cache policies, cooperative cancellation, and updates from the gpui-query project.",
-  subtitle: "Announcements, deep dives, and updates about gpui-query.",
-};
+export const headTitle = (title: string): string => (title.includes(site.name) ? title : `${title} · ${site.name}`);
 
-export const changelogMeta: PageMeta = {
-  title: "Changelog",
-  description:
-    "gpui-query release history: the v1 to v2 rewrite, crate reorganization, fixes, and docs updates in every published version.",
-  subtitle: "Release history for gpui-query.",
-};
+export const notFoundPage = standardNotFoundPage(
+  { siteName: site.name, siteUrl: site.url, updated: "2026-12-24", githubUrl: repo, trailingSlash: site.trailingSlash },
+  pagesMessages,
+  {
+    pages: [
+      {
+        title: "Installation",
+        dek: "Add the crate and register a QueryClient",
+        meta: "",
+        href: "/docs/getting-started/installation/",
+      },
+      {
+        title: "Quick start",
+        dek: "Write a first query and show it",
+        meta: "",
+        href: "/docs/getting-started/quick-start/",
+      },
+      { title: "Queries", dek: "Look up use_query and its options", meta: "", href: "/docs/api/queries/" },
+      { title: "Caching", dek: "Choose how long data stays fresh", meta: "", href: "/docs/guides/caching/" },
+    ],
+  },
+);

@@ -18,7 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- CI now runs a per-feature clippy matrix (`core`, `client`, `hook`, `all-features`) plus `cargo fmt --all -- --check`. The legacy publish workflow still pins transitive deps through `.github/scripts/pin-deps.sh`, because the frozen gpui 0.2.2 tree needs `libc` below 0.2.190.
+- `QueryClient` keeps a query after its last handle drops, so reopening a view finds the data. `Success` data and loads that are still running stay for twice the GC time (`Success` longer while a stale-while-revalidate policy can serve it), other states for the GC time. Prefetched, hydrated, and `set_query_data` values stay readable with no view mounted, and a fetch finishes into the cache after its view closes. `NoCache` data is not kept, an infinite list is reused only while fresh, and `with_gc_time(0)` restores the old behavior.
+- GC runs on a timer while the cache holds unused queries, so an idle app frees them too.
+- A query bucket at its 10,000-entry cap evicts a batch in one pass, unused queries first, instead of rescanning on every insert. `MutationBucket` also makes room in one pass.
+- `persist_with` no longer copies the whole store before each save. A failed save rolls back only the entries it changed.
+- `gpui-query-legacy` and its publish workflow are out of the repository. 0.1.4 stays on crates.io, and its source is at the `v0.1.4` tag.
+- CI now runs a per-feature clippy matrix (`core`, `client`, `hook`, `all-features`) plus `cargo fmt --all -- --check`.
 - Reserved API doc corrections align Rust docs, README, Starlight pages, and skills with actual behavior; vestigial web `VersionSwitcher` and `LANDING_PREVIEWS_ENABLED` preview plumbing plus stale `.claude/` scripts and `crates/crates-og.zip` are removed.
 - `QueryClient::cancel_queries` is terminal: the active request id clears, observers are notified, a query becomes `Cancelled` and keeps its data in memory (persistence and policy-based GC retention still apply to `Success` entries only), and an infinite query returns to `Success` with its pages, or to `Idle` with none. Its docs no longer promise a `QueryError::cancelled` error that was never built.
 - Hydration primes entries as `Success` with their stored `cached_at`, `cache_policy`, and `meta`. It skips a resource that is loading or already holds data, schedules no save, and stops at the first deserializer that decodes an entry.
@@ -26,8 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MutationBucket` keys entries by `EntityId`, so re-registering a mutation costs O(1) and a reset mutation ranks by its real state.
 - The `gpui` dependency moves from 0.2.2 to the officially released 0.3.0 on crates.io, with `gpui_platform` 0.3.0 supplying the app entry point. App code moves from `Application::new()` to `gpui_platform::application()`, and `AsyncApp` globals return plain values instead of `Result`. gpui 0.3 also drops the old `xattr` dependency behind the CI libc pin, so the main workflows no longer pin transitive deps at all.
 
+### Deprecated
+
+- `QueryOptions::keep_previous_data`, `keep_previous()`, `refetch_on_window_focus`, `refetch_on_reconnect`, `NetworkMode`, and the `QueryClient::hydrate` method. None of them ever had an effect.
+
 ### Fixed
 
+- GC no longer unregisters a query that a view is still showing, which left the view cut off from `invalidate_queries` and from new views of the same key.
+- Mounting a query again with the same options no longer replaces a `CachePolicy` the server sent through `Fetched::with_policy`.
 - Secret redaction catches token separators beyond ASCII whitespace, including control and zero-width characters, and hyphenated or punycode TLDs redact while semver coordinates such as `pkg@1.2.3-beta` and `foo@2.0.0-rc1` stay untouched.
 - `MutationBucket` and `ResourceBucket` drain overshoot back to the entry cap after all-loading bursts settle, and `MutationBucket` dedup refreshes the eviction rank when an entry is re-registered.
 - `gpui-query-http` storage now runs under one lock, fixing a `store_fresh` race between concurrent stores.

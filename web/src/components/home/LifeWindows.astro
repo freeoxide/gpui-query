@@ -1,0 +1,43 @@
+---
+import WindowChrome from "#brand/components/window-chrome.astro";
+import { cn } from "#brand/brand-utils.ts";
+import { addedLater, firstList, visibleFrom, type MomentId } from "#src/lib/query-life";
+
+interface AppWindow {
+  title: string;
+  opens: MomentId;
+  place: string;
+}
+
+const windows: AppWindow[] = [
+  { title: "Window 1", opens: "requested", place: "top-0 start-0" },
+  { title: "Window 2", opens: "shared", place: "top-12 start-[20%] lg:top-16" },
+  { title: "Window 3", opens: "stale", place: "top-24 start-[40%] lg:top-32" },
+];
+---
+
+<div aria-hidden="true" class="relative h-72 w-full lg:h-80">
+  {
+    windows.map(({ title, opens, place }) => (
+      <>
+        <div class={cn("invisible absolute h-48 w-3/5 rounded-card border border-dashed border-foreground/50 px-4 py-3 text-sm", place, visibleFrom("dropped"))}>
+          {title} closed
+        </div>
+        <div class={cn("invisible absolute h-48 w-3/5 overflow-hidden rounded-card border bg-background shadow-overlay", place, visibleFrom(opens, "updated"))}>
+          <WindowChrome title={title} />
+          <div class="relative">
+            {opens === "requested" && (
+              <p class={cn("invisible absolute inset-x-0 top-0 p-4 text-sm text-muted-foreground", visibleFrom("requested"))}>Loading…</p>
+            )}
+            <ul class={cn("invisible text-sm", visibleFrom(opens === "requested" ? "shown" : opens, "updated"))}>
+              {firstList.map((title) => (
+                <li class="border-b px-4 py-3">{title}</li>
+              ))}
+              <li class={cn("invisible px-4 py-3 text-brand-ink", visibleFrom("updated"))}>{addedLater}</li>
+            </ul>
+          </div>
+        </div>
+      </>
+    ))
+  }
+</div>

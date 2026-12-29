@@ -41,7 +41,7 @@ Success → LoadingWithData → Success | Failure   (refetch)
 - `is_pending()` = `Idle | LoadingEmpty` (TanStack `isPending` parity)
 - Plus `Cancelled` (explicit cancel).
 
-Plain-query fetch tasks are `.detach()`ed: the signal + guard already prevent stale writes, and the task self-terminates when its `WeakEntity` target is dropped. Mutations and infinite queries store the task via `set_current_task`, so a replacement call or component unmount HARD-aborts the prior task.
+Plain-query fetch tasks are `.detach()`ed: the signal and guard already prevent stale writes. Infinite queries and mutations store the task on the resource, so a replacement call hard-aborts the prior one. A query fetch survives a component unmount and lands in the cache; a mutation is aborted when its last handle drops.
 
 ## Quick start
 
@@ -120,9 +120,10 @@ let (entity, _sub) = use_query_with_policy(
 | `.request_policy(p)` | `LatestWins` (default) or `IgnoreWhileLoading`. |
 | `.retry_policy(p)` | Per-query retry (default 3 + exponential). Installed onto the entity; without a hook the resource starts at `RetryPolicy::no_retries()`. |
 | `.force()` | `force_fetch = true`: bypass cache freshness on the mount fetch and override `refetch_on_mount: Never`. |
-| `.gc_time(ms)` / `.keep_previous()` | **Reserved / forward-compat.** Stored, NOT consumed today (GC runs off `QueryClient::with_gc_time`). |
+| `.gc_time(ms)` | Reserved, no effect today (GC runs off `QueryClient::with_gc_time`). |
+| `.keep_previous()` | Deprecated, never had an effect. A refetch already keeps the previous data. |
 | `refetch_on_mount` field | `Never` skips the mount fetch unless `force()` is set. `IfStale` and the default `Always` fetch on mount when not already loading: a fresh `Success` short-circuits, while `Idle`, stale or expired `Success`, and `Failure` refetch. |
-| `refetch_on_window_focus` / `refetch_on_reconnect` fields | **Reserved.** Stored, NOT consumed today; window-focus and reconnect refetching are not implemented. |
+| `refetch_on_window_focus` / `refetch_on_reconnect` fields | Deprecated, never had an effect. Window-focus and reconnect refetching are not implemented. |
 
 **Imperative refetch** on an existing entity (button click, timer, after invalidation): `fetch_query(&entity, || async { ... }, cx)`. Variants: `fetch_query_with_policy` (server-wins) and `fetch_query_with_signal` (`FnOnce(QuerySignal) -> Fut`; **no retries** because `FnOnce` is consumed on first call).
 
@@ -353,7 +354,7 @@ A GPUI `Global`. Set once: `cx.set_global(QueryClient::new())`. Access from anyw
 **Construction:**
 - `QueryClient::new()`: defaults (`Ttl 60s`, `LatestWins`, `gc_time_ms: 300_000`).
 - `QueryClient::with_policies(cache, request)`: custom default policies for resources created via `resource()` (per-query `QueryOptions` still overrides).
-- `.with_gc_time(ms)`: `0` skips the **opportunistic** (automatic) GC sweep only; an explicit `gc(cx)` / `gc_with_time(now, cx)` still runs (clamping any value `< 1000` to `1000` during the pass).
+- `.with_gc_time(ms)`: how long an unused query stays cached (`Success` stays twice as long). Values `< 1000` are clamped to `1000`, except `0`, which drops a query with its last handle and turns automatic sweeps off. Set it before the client creates any query.
 
 **Resource access** (type-partitioned by `(T, E)`):
 ```rust
@@ -380,7 +381,9 @@ client.cancel_queries(&filter, cx)       // cooperative-cancel in-flight (signal
 `invalidate_queries` is the workhorse after a mutation: it marks matching keys stale so the next `use_query` mount or read refetches, without dropping the cached value (avoids a loading flash).
 
 **GC and diagnostics:**
-- `client.gc(cx)` / `gc_with_time(now_ms, cx)`: evicts dead refs; `Idle`/`Failure`/`Cancelled` older than `gc_time_ms`; `Success` older than `gc_time_ms * SUCCESS_GC_MULTIPLIER`; loading resources always retained. GC also fires opportunistically every `GC_INTERVAL` operations (debounced by `MIN_GC_TIME_MS`), so you rarely call it manually.
+- Retention: a query stays cached after its last view closes, so a remount finds the data. `Success` and still-running loads stay for twice the GC time (`Success` longer while a stale-while-revalidate policy can serve it), `Idle`/`Failure`/`Cancelled` for the GC time, `NoCache` not at all. A query in use is never collected. An infinite list is reused only while fresh.
+- `client.gc(cx)` / `gc_with_time(now_ms, cx)`: sweep now. The client also sweeps on a timer while it holds unused queries, and every 64 operations (at most once a second), so you rarely call it.
+- Each `(T, E)` type holds at most 10,000 queries; past that, the oldest unused ones are evicted first.
 - `client.diagnostics(cx) -> ClientDiagnostic`: per-resource key/status/cache-age for devtools.
 
 **Imperative fetch / prefetch** (no observer attached; for warming the cache outside a component):
@@ -398,6 +401,7 @@ if let Some(p) = client.prepare_fetch_query::<UserData, MyError>("user/42", cx) 
 }
 
 // prefetchQuery: respects cache_policy; returns None on a fresh cache hit.
+// The result stays cached for the GC window with no view mounted (not under NoCache).
 if let Some(p) = client.prepare_prefetch_query::<T, E>(key, cache, request, cx) { /* ... */ }
 ```
 
@@ -432,9 +436,9 @@ let sub = QueryObserver::new(&entity)
 - **Empty-key panic.** `QueryKey::new(iter::empty())` panics unconditionally in all build modes. Use `from_single` / `From<&str>` / guard the iterator at the call site.
 - **`QueryClient` missing is a warning, not a panic.** With no global `QueryClient` set, `use_query_manual` (and the `use_query` family delegating to it) and `use_infinite_query` print an `eprintln!` warning in debug builds and fall back to a standalone entity in every build mode (no shared cache, no GC, no bulk ops); `use_mutation` also prints a debug warning and skips client registration, so `use_mutation_state` returns empty. No hook panics for a missing client. Always `cx.set_global(QueryClient::new())` at startup.
 - **Subscription drop kills observation.** Every hook returns `(Entity, Subscription)`; `use_query_select` returns a 3-tuple with two subs. Bind them as struct fields (`_subscription`), not temporaries, or the component freezes after first render.
-- **`WeakEntity` silent discard.** Async tasks capture `entity.downgrade()`. If the owning component unmounts mid-fetch, `weak.upgrade()` returns `None` and the result is silently discarded; no callback fires. Mutations are the exception: `on_settled(None, None)` / `on_error` still fire as a safety net. For completion guarantees on queries, use `fetch_query_with_signal` with your own handling.
+- **Unmounting mid-fetch.** The fetch keeps running and its result goes into the cache; the `QuerySignal` is not set. Under `NoCache` or `with_gc_time(0)` the query is dropped with its last handle and the result is silently discarded. Call `cancel_queries` if closing a view should stop the work.
 - **`QueryResource::new` starts with `no_retries()`.** The `use_query` hook installs the real `RetryPolicy` from options; if you construct resources directly (or call `fetch_query` on a manually-made entity), set it yourself via `entity.update(cx, |r, _| r.set_retry_policy(p))`.
-- **Mutation GC actually runs.** `QueryClient`'s explicit `Default` sets `gc_time_ms: 300_000` (the derived `Default` would have been `0` = disabled). `with_gc_time(0)` skips the opportunistic sweep only; an explicit `gc(cx)` still sweeps, and any value `< 1000` is clamped to `1000` during a pass. Mutations are GC-eligible by completion time, not insertion time.
+- **Mutations are not retained.** A mutation lives as long as a view holds it. GC unregisters a settled one from `use_mutation_state` by completion time: `Success` after twice the GC time, `Failure` after the GC time.
 - **`mutate` is a no-op when Loading.** The check+`begin` is atomic inside one `entity.update`; a racing second call cannot slip through. If you need to replace an in-flight mutation, cancel or reset first.
 - **`max_pages` default is bounded.** `InfiniteQueryOptions` defaults to `Some(50)`. `ForwardOnly` (default direction) starts `has_next_page = true` as an assumption; the fetcher's `has_more` is what flips it false.
 - **`MappedQueryResource::data()` re-runs the transform every call.** No output cache. Bind the result to a local once per render.

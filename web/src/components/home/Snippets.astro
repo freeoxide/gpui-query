@@ -1,0 +1,19 @@
+---
+import CodeBlock from "#brand/components/code-block.astro";
+import TabStrip from "#brand/components/tab-strip.astro";
+import { Button } from "#brand/starwind/button/index.ts";
+import { snippets } from "#src/lib/snippets";
+---
+
+<TabStrip driver="panel" variant="segmented" label="Code samples" items={snippets} value="load">
+  {
+    snippets.map(({ value, code, link }) => (
+      <Fragment slot={`panel-${value}`}>
+        <CodeBlock code={code} lang="rust" />
+        <Button href={link.href} variant="link" class="mt-4 ps-0">
+          {link.label}
+        </Button>
+      </Fragment>
+    ))
+  }
+</TabStrip>

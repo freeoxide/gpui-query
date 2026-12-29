@@ -1,0 +1,5 @@
+/sitemap.xml /sitemap-index.xml 301
+/manifest.json /site.webmanifest 301
+/og-image.png /og.png 301
+/docs/advanced/api-reference /docs/api/queries/ 301
+/docs/advanced/api-reference/ /docs/api/queries/ 301

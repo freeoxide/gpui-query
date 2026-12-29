@@ -11,9 +11,14 @@ pub struct QueryBucket<T, E> {
 }
 
 impl<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> QueryBucket<T, E> {
+    #[cfg(all(test, feature = "hook"))]
     pub(crate) fn new() -> Self {
+        Self::with_retention(false)
+    }
+
+    pub(crate) fn with_retention(retain_unused: bool) -> Self {
         Self {
-            inner: ResourceBucket::new(),
+            inner: ResourceBucket::with_retention(retain_unused),
         }
     }
 
@@ -45,6 +50,14 @@ impl<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> QueryBu
 
     pub(crate) fn sequencer_mut(&mut self, key: &QueryKey) -> Option<&mut RequestSequencer> {
         self.inner.sequencer_mut(key)
+    }
+
+    pub(crate) fn track_fetch(
+        &mut self,
+        key: &QueryKey,
+        request_id: crate::core::RequestId,
+    ) -> std::sync::Arc<()> {
+        self.inner.track_fetch(key, request_id)
     }
 
     pub(crate) fn all_entities(&self) -> Vec<Entity<QueryResource<T, E>>> {

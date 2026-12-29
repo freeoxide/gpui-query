@@ -1,0 +1,61 @@
+---
+import { render, type CollectionEntry } from "astro:content";
+import { prevNext, relatedPosts } from "@hmziqrs/brand-core/content";
+import { docsTocFromMarkdown } from "@hmziqrs/brand-core/docs-reference";
+import { ogPathFor } from "@hmziqrs/brand-core/og";
+import { postJsonLd } from "@hmziqrs/brand-core/structured-data";
+import PostArticle from "#brand/blocks/content/post-article.astro";
+import Site from "#src/layouts/Site.astro";
+import { headTitle } from "#src/lib/page-meta";
+import { blogEntries, postItem, siteIndex } from "#src/lib/site-index";
+import site from "#src/site";
+
+interface Props {
+  entry: CollectionEntry<"blog">;
+}
+
+export async function getStaticPaths() {
+  return (await blogEntries()).map((entry) => ({ params: { id: entry.id }, props: { entry } }));
+}
+
+const { entry } = Astro.props;
+const { id, data } = entry;
+const { Content } = await render(entry);
+const path = site.link(`/blog/${id}`);
+const all = await Promise.all((await blogEntries()).map(async (post) => ({ id: post.id, ...(await postItem(post)) })));
+const relatedIds = relatedPosts(
+  all.map((post) => ({ id: post.id, tags: post.tags, category: post.topic, date: post.date })),
+  { id, tags: data.tags, category: data.category },
+).map((post) => post.id);
+const { prev, next } = prevNext(
+  all.map((post) => ({ id: post.id, title: post.title, href: site.link(`/blog/${post.id}`) })),
+  id,
+);
+const indexed = (await siteIndex()).find((item) => item.path === path);
+---
+
+<Site
+  head={{
+    title: headTitle(data.title),
+    description: data.description,
+    type: "article",
+    published: data.date,
+    modified: data.updated,
+    tags: data.tags,
+    structuredData: indexed && postJsonLd(indexed, { ...site, image: ogPathFor(path) }),
+  }}
+  rhythm="flush"
+>
+  <PostArticle
+    post={await postItem(entry)}
+    url={`${site.url}${path}`}
+    toc={docsTocFromMarkdown(entry.body ?? "")}
+    author={site.author}
+    back={{ label: "All posts", href: site.link("/blog") }}
+    related={all.filter((post) => relatedIds.includes(post.id))}
+    prev={prev && { title: prev.title, href: prev.href }}
+    next={next && { title: next.title, href: next.href }}
+  >
+    <Content />
+  </PostArticle>
+</Site>

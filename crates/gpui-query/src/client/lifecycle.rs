@@ -37,7 +37,6 @@ impl QueryClient {
         for bucket in self.mutation_buckets.values_mut() {
             bucket.gc(now_ms, self.gc_time_ms, cx);
         }
-        // Evicted keys' meta can never be collected again; drop it so churning keys can't grow the map.
         #[cfg(feature = "persist")]
         if let Some(meta) = self.persisted_meta.as_mut() {
             meta.retain(|key, _| {
@@ -157,10 +156,11 @@ impl QueryClient {
         DehydratedState { entries }
     }
 
-    /// Hook point only: `DehydratedState` stores erased `type_id`s, so
-    /// callers restore typed data themselves via
-    /// `set_query_data::<T, E>()` for entries whose types they know.
     #[cfg(feature = "persist")]
+    #[deprecated(
+        since = "0.4.0",
+        note = "does nothing; use `gpui_query::hydrate` or `hydrate_with_snapshot`"
+    )]
     pub fn hydrate(&mut self, _state: DehydratedState, _cx: &mut App) {}
 
     #[cfg(feature = "persist")]
@@ -236,11 +236,14 @@ impl QueryClient {
             }
         })?;
 
+        let key = entity.read(cx).key().clone();
+        let running = self.track_fetch::<T, E>(&key, request_id);
         Some(PreparedFetch {
             entity,
             request_id,
             signal,
             now_ms,
+            _running: running,
         })
     }
 
@@ -288,11 +291,14 @@ impl QueryClient {
             }
         })?;
 
+        let key = entity.read(cx).key().clone();
+        let running = self.track_fetch::<T, E>(&key, request_id);
         Some(PreparedFetch {
             entity,
             request_id,
             signal,
             now_ms,
+            _running: running,
         })
     }
 }

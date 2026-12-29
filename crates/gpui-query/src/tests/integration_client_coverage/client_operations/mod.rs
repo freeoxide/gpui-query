@@ -10,3 +10,4 @@ mod persist_hydrate_semantics;
 mod persist_retry;
 #[cfg(feature = "persist")]
 mod persist_with_hydrate;
+mod retention;

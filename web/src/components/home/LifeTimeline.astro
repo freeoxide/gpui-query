@@ -1,0 +1,93 @@
+---
+import { cn } from "#brand/brand-utils.ts";
+import { rustNumber, swrStaleMs, swrTtlMs } from "#src/lib/crate-defaults";
+import { bars, lanes, momentLine, moments, startAt, visibleAt, type BarTone } from "#src/lib/query-life";
+
+const tones: Record<BarTone, string> = {
+  window: "border border-foreground/40 bg-background",
+  empty: "border border-dashed text-muted-foreground",
+  fresh: "bg-primary text-primary-foreground",
+  stale: "border border-primary bg-primary/20",
+  unused: "border border-dashed text-muted-foreground",
+  request: "bg-foreground text-background",
+  failed: "border border-destructive text-destructive",
+};
+
+const options = `QueryOptions::new("todos").cache_policy(CachePolicy::StaleWhileRevalidate { ttl_ms: ${rustNumber(swrTtlMs)}, stale_ms: ${rustNumber(swrStaleMs)} })`;
+const placed =
+  "max-md:[grid-column:var(--lane)] max-md:[grid-row:var(--span)] md:[grid-column:var(--span)] md:[grid-row:var(--lane)]";
+---
+
+<fieldset class="min-w-0 rounded-card border bg-background p-4 shadow-overlay md:p-6">
+  <legend class="sr-only">Moments in the life of one query</legend>
+  <div class="grid">
+    {
+      moments.map(({ id, caption, result }) => (
+        <p id={`life-${id}-caption`} class={cn("invisible text-lg text-balance [grid-area:1/1]", visibleAt[id])}>
+          {caption}
+          {result && <code class="ms-1 text-base text-brand-ink">{result}</code>}
+        </p>
+      ))
+    }
+  </div>
+
+  <div class="mt-4 grid grid-cols-[7rem_repeat(3,1.25rem)_minmax(0,1fr)_minmax(0,1fr)] grid-rows-[auto_repeat(7,3rem)] gap-1 text-xs md:grid-cols-[4.5rem_repeat(7,minmax(0,1fr))] md:grid-rows-[3rem_repeat(3,1.5rem)_2.5rem_2.5rem]">
+    {
+      lanes.map(({ name, rows }) => (
+        <span style={`--lane: ${rows}; --span: 1`} class={cn("flex items-center text-muted-foreground max-md:justify-center max-md:pb-1", placed)}>
+          {name}
+        </span>
+      ))
+    }
+    {
+      moments.map(({ id, at, name }) => (
+        <label
+          style={`--lane: 1 / -1; --span: ${momentLine(id)}`}
+          class={cn(
+            "flex cursor-pointer rounded-control border-foreground/15 px-2 transition-colors hover:bg-foreground/5 has-checked:bg-foreground/10 has-focus-visible:ring-3 has-focus-visible:ring-ring/50 max-md:items-center md:pt-1",
+            placed,
+          )}
+        >
+          <span class="flex flex-col gap-1 max-md:leading-none md:h-12">
+            <span class="flex items-center gap-2 text-sm font-medium">
+              <input
+                type="radio"
+                name="life"
+                id={`life-${id}`}
+                checked={id === startAt}
+                aria-describedby={`life-${id}-caption`}
+                class="size-3 shrink-0 cursor-pointer appearance-none rounded-full bg-transparent border border-foreground/60 outline-none focus:ring-0 focus:ring-offset-0 checked:border-primary checked:bg-primary md:max-lg:sr-only"
+              />
+              {name}
+            </span>
+            <span class="text-muted-foreground tabular-nums">{at}</span>
+          </span>
+        </label>
+      ))
+    }
+    {
+      bars.map(({ lane, from, to, tone, label, short }) => (
+        <span
+          aria-hidden="true"
+          style={`--lane: ${lane}; --span: ${momentLine(from)} / ${momentLine(to) + 1}`}
+          class={cn(
+            "pointer-events-none z-10 flex min-w-0 items-center overflow-hidden rounded-chip px-2 font-medium whitespace-nowrap max-md:justify-center max-md:px-0",
+            placed,
+            tones[tone],
+          )}
+        >
+          {short ? (
+            <>
+              <span class="md:hidden">{short}</span>
+              <span class="max-md:hidden">{label}</span>
+            </>
+          ) : (
+            label
+          )}
+        </span>
+      ))
+    }
+  </div>
+
+  <p class="mt-3 text-xs text-muted-foreground"><code class="break-words">{options}</code></p>
+</fieldset>

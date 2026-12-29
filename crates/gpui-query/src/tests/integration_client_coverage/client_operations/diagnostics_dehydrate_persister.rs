@@ -87,6 +87,7 @@ fn test_dehydrate_includes_infinite_query_success(cx: &mut TestAppContext) {
     });
 }
 
+#[allow(deprecated)]
 #[gpui::test]
 fn test_hydrate_is_noop(cx: &mut TestAppContext) {
     setup_query_client(cx);

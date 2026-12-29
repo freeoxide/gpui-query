@@ -1,0 +1,23 @@
+---
+import "#src/styles/app.css";
+import type { SiteLayoutProps } from "@hmziqrs/brand-core/props";
+import { OG_SIZE, ogPathFor } from "@hmziqrs/brand-core/og";
+import { twinPath } from "@hmziqrs/brand-core/site-index";
+import DocsSearch from "#brand/blocks/content/docs-search.astro";
+import SiteLayout from "#brand/blocks/site/site-layout.astro";
+import { searchItems } from "#src/lib/docs-site";
+import { footer } from "#src/lib/release";
+import site from "#src/site";
+
+type Props = Pick<SiteLayoutProps, "head" | "rhythm" | "mainClassName">;
+
+const { head, rhythm = "page", mainClassName } = Astro.props;
+const path = Astro.url.pathname;
+const image = head?.image ?? { src: ogPathFor(path), ...OG_SIZE, alt: head?.title ?? site.name };
+const twins = head?.noindex ? undefined : { md: twinPath(path, ".md"), txt: twinPath(path, ".txt") };
+---
+
+<SiteLayout head={{ twins, ...head, image }} rhythm={rhythm} mainClassName={mainClassName} footer={footer}>
+  <DocsSearch slot="nav-end" items={await searchItems()} />
+  <slot />
+</SiteLayout>

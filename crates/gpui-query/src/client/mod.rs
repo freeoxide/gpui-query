@@ -43,7 +43,7 @@ pub use time::current_time_ms;
 use std::any::TypeId;
 
 use ahash::AHashMap;
-use gpui::{App, Entity, Global};
+use gpui::{App, Entity, Global, Task};
 
 use crate::client::bucket::shared::GC_INTERVAL;
 use crate::client::bucket::types::MIN_GC_TIME_MS;
@@ -74,6 +74,7 @@ pub struct QueryClient {
     /// Wall-clock ms of the last sweep; `0` means "not yet seeded" (the first
     /// reach seeds it and skips that sweep).
     last_gc_ms: u64,
+    gc_timer: Option<Task<()>>,
 }
 
 impl Global for QueryClient {}
@@ -96,6 +97,7 @@ impl Default for QueryClient {
             persisted_meta: None,
             op_count: 0,
             last_gc_ms: 0,
+            gc_timer: None,
         }
     }
 }
@@ -116,10 +118,10 @@ impl QueryClient {
         }
     }
 
-    /// Values below 1000ms are clamped to 1000ms during GC to prevent
-    /// aggressive eviction of all Idle/Failure resources on every GC pass.
-    /// A value of 0 disables the opportunistic sweep only; an explicit
-    /// [`gc`](Self::gc) still sweeps with the clamped floor.
+    /// How long the cache keeps a query no view is using; successful data stays
+    /// twice as long. Values below 1000ms are clamped to 1000ms. 0 turns this
+    /// off: a query is dropped with its last handle and only an explicit
+    /// [`gc`](Self::gc) sweeps. Set it before the client creates any query.
     pub fn with_gc_time(mut self, gc_time_ms: u64) -> Self {
         self.gc_time_ms = gc_time_ms;
         self
@@ -156,6 +158,37 @@ impl QueryClient {
         self.gc_with_time(now_ms, cx);
     }
 
+    /// Sweeps on a timer for as long as the cache keeps anything alive, so an
+    /// idle app still releases queries it no longer uses.
+    fn ensure_gc_timer(&mut self, cx: &App) {
+        if self.gc_time_ms == 0 || self.gc_timer.as_ref().is_some_and(|t| !t.is_ready()) {
+            return;
+        }
+        let interval = std::time::Duration::from_millis(self.gc_time_ms.max(MIN_GC_TIME_MS));
+        self.gc_timer = Some(cx.spawn(async move |cx| {
+            loop {
+                cx.background_executor().timer(interval).await;
+                if !cx.has_global::<QueryClient>() {
+                    return;
+                }
+                let retains_any = cx.update_global::<QueryClient, _>(|client, cx| {
+                    client.gc(cx);
+                    client.retains_any()
+                });
+                if !retains_any {
+                    return;
+                }
+            }
+        }));
+    }
+
+    fn retains_any(&self) -> bool {
+        self.buckets
+            .values()
+            .chain(self.infinite_buckets.values())
+            .any(|bucket| bucket.retains_any())
+    }
+
     #[cfg(all(test, feature = "hook"))]
     pub(crate) fn set_gc_counters_for_test(&mut self, op_count: u64, last_gc_ms: u64) {
         self.op_count = op_count;
@@ -185,15 +218,8 @@ impl QueryClient {
         request_policy: RequestPolicy,
         cx: &mut App,
     ) -> Entity<QueryResource<T, E>> {
-        self.maybe_opportunistic_gc(cx);
-        let type_id = TypeId::of::<(T, E)>();
-        let bucket = self
-            .buckets
-            .entry(type_id)
-            .or_insert_with(|| Box::new(QueryBucket::<T, E>::new()));
-
-        let typed = Self::bucket_or_recreate(bucket, QueryBucket::<T, E>::new);
-        typed.get_or_create(key.into(), cache_policy, request_policy, cx)
+        self.query_bucket::<T, E>(cx)
+            .get_or_create(key.into(), cache_policy, request_policy, cx)
     }
 
     /// Mints the request id in the same bucket lookup, skipping a second
@@ -208,16 +234,44 @@ impl QueryClient {
         request_policy: RequestPolicy,
         cx: &mut App,
     ) -> (Entity<QueryResource<T, E>>, crate::core::RequestId) {
+        self.query_bucket::<T, E>(cx).get_or_create_with_request_id(
+            key.into(),
+            cache_policy,
+            request_policy,
+            cx,
+        )
+    }
+
+    fn query_bucket<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static>(
+        &mut self,
+        cx: &App,
+    ) -> &mut QueryBucket<T, E> {
         self.maybe_opportunistic_gc(cx);
-        let type_id = TypeId::of::<(T, E)>();
+        self.ensure_gc_timer(cx);
+        let retain_unused = self.gc_time_ms > 0;
         let bucket = self
             .buckets
-            .entry(type_id)
-            .or_insert_with(|| Box::new(QueryBucket::<T, E>::new()));
-        let typed = Self::bucket_or_recreate(bucket, QueryBucket::<T, E>::new);
-        let (entity, request_id) =
-            typed.get_or_create_with_request_id(key.into(), cache_policy, request_policy, cx);
-        (entity, request_id)
+            .entry(TypeId::of::<(T, E)>())
+            .or_insert_with(|| Box::new(QueryBucket::<T, E>::with_retention(retain_unused)));
+        Self::bucket_or_recreate(bucket, || {
+            QueryBucket::<T, E>::with_retention(retain_unused)
+        })
+    }
+
+    /// Lets the cache tell a fetch still running from one whose owner is gone.
+    pub(crate) fn track_fetch<
+        T: Clone + Send + Sync + 'static,
+        E: Clone + Send + Sync + 'static,
+    >(
+        &mut self,
+        key: &QueryKey,
+        request_id: crate::core::RequestId,
+    ) -> std::sync::Arc<()> {
+        self.buckets
+            .get_mut(&TypeId::of::<(T, E)>())
+            .and_then(|b| b.as_any_mut().downcast_mut::<QueryBucket<T, E>>())
+            .map(|b| b.track_fetch(key, request_id))
+            .unwrap_or_default()
     }
 
     pub fn all_queries<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static>(
@@ -253,7 +307,10 @@ impl QueryClient {
     ) -> Option<crate::core::RequestId> {
         let type_id = TypeId::of::<(T, E)>();
         let bucket = self.buckets.get_mut(&type_id)?;
-        let typed = Self::bucket_or_recreate(bucket, QueryBucket::<T, E>::new);
+        let retain_unused = self.gc_time_ms > 0;
+        let typed = Self::bucket_or_recreate(bucket, || {
+            QueryBucket::<T, E>::with_retention(retain_unused)
+        });
         typed.sequencer_mut(key).map(|seq| seq.next_request())
     }
 

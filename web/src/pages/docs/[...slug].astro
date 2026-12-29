@@ -1,0 +1,45 @@
+---
+import { getCollection, render, type CollectionEntry } from "astro:content";
+import { docsForLocale, docsTocFromMarkdown } from "@hmziqrs/brand-core/docs-reference";
+import { OG_SIZE, ogPathFor } from "@hmziqrs/brand-core/og";
+import { twinPath } from "@hmziqrs/brand-core/site-index";
+import { docsJsonLd } from "@hmziqrs/brand-core/structured-data";
+import Docs from "#src/layouts/Docs.astro";
+import { docsPath, docsSite } from "#src/lib/docs-site";
+import { headTitle } from "#src/lib/page-meta";
+import site from "#src/site";
+
+interface Props {
+  entry: CollectionEntry<"docs">;
+}
+
+export async function getStaticPaths() {
+  const entries = await getCollection("docs", (entry) => !entry.data.draft);
+  return entries.map((entry) => ({ params: { slug: entry.id === "index" ? undefined : entry.id }, props: { entry } }));
+}
+
+const { entry } = Astro.props;
+const docs = docsForLocale(await docsSite(), site.lang);
+const page = docs.pages[entry.id === "index" ? "" : entry.id];
+if (!page) throw new Error(`No docs page for ${entry.id}`);
+
+const { Content } = await render(entry);
+const path = docsPath(entry.id);
+const trail = [{ name: "Docs", url: "/docs/" }, ...(page.slug ? [{ name: page.title, url: path }] : [])];
+---
+
+<Docs
+  site={docs}
+  page={page}
+  toc={docsTocFromMarkdown(entry.body ?? "", site.lang)}
+  path={path}
+  trail={entry.data.group ? [{ label: entry.data.group }] : []}
+  meta={{
+    title: headTitle(page.title),
+    image: { src: ogPathFor(path), ...OG_SIZE, alt: page.title },
+    twins: { md: twinPath(path, ".md"), txt: twinPath(path, ".txt") },
+    structuredData: docsJsonLd(site, trail),
+  }}
+>
+  <Content />
+</Docs>

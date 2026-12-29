@@ -1,38 +1,52 @@
 {
-  "name": "web",
+  "name": "gpui-query-web",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "bun@1.5.0",
   "imports": {
-    "#/*": "./src/*"
+    "#brand/*": "@hmziqrs/brand-astro/*",
+    "#src/*": "./src/*",
+    "#root/*": "./*"
   },
   "scripts": {
     "dev": "astro dev --port 3000",
-    "build": "rm -rf dist && node scripts/generate-og-images.ts && astro build && bunx --no-install pagefind --site dist/client && node scripts/generate-llms-txt.ts --output dist/client && node scripts/generate-page-alts.ts --output dist/client",
+    "build": "astro build",
     "preview": "astro preview",
-    "og": "node scripts/generate-og-images.ts",
-    "deploy": "bun run build && cf deploy ./dist/client",
-    "deploy:preview": "bun run build && cf previews deploy ./dist/client",
-    "deploy:dry": "bun run build && cf deploy ./dist/client --dry-run"
+    "deploy": "bun run build && cf deploy ./dist",
+    "deploy:preview": "bun run build && cf previews deploy ./dist",
+    "deploy:dry": "bun run build && cf deploy ./dist --dry-run",
+    "lint": "astro sync --silent && bun lint --no-script --type-aware --deny-warnings --report-unused-disable-directives-severity=error",
+    "fmt": "bun fmt --no-script",
+    "fmt:check": "bun fmt --no-script --check",
+    "brand:check": "bunx --bun hmziq-brand check",
+    "brand:check:source": "bunx --bun hmziq-brand check --no-html",
+    "i18n:check": "bunx --bun hmziq-brand i18n --project project.inlang --outdir src/paraglide --strict",
+    "doctor": "bunx --bun hmziq-brand doctor",
+    "check-types": "astro check --minimumFailingSeverity hint",
+    "test": "bun test"
   },
   "dependencies": {
-    "@astrojs/mdx": "^7.0.2",
-    "@astrojs/starlight": "^0.41.3",
-    "@fontsource-variable/inter": "^5.2.8",
-    "@fontsource-variable/jetbrains-mono": "^5.2.8",
-    "@fontsource-variable/oxanium": "^5.2.8",
-    "astro": "^7.0.7",
-    "basecoat-css": "^1.0.2",
-    "firebase": "^12.15.0"
+    "@hmziqrs/brand-astro": "0.5.4",
+    "@hmziqrs/brand-core": "0.5.4",
+    "@hmziqrs/brand-textures": "0.5.4",
+    "@inlang/paraglide-js": "3.5.1",
+    "@lucide/astro": "^1.48.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "astro": "^7.5.2",
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
-    "@tailwindcss/typography": "^0.5.16",
-    "@tailwindcss/vite": "^4.1.18",
-    "@types/node": "^22.10.2",
+    "@astrojs/check": "^0.9.12",
+    "@hmziqrs/brand-check": "0.5.4",
+    "@resvg/resvg-js": "^2.6.2",
+    "bun-types": "^1.4.5",
     "cf": "1.1.0",
-    "pagefind": "^1.5.2",
-    "sharp": "^0.34.0",
-    "tailwindcss": "^4.1.18",
-    "typescript": "^6.0.0"
+    "pagefind": "^1.6.0",
+    "typescript": "~6.0.3"
   },
-  "packageManager": "bun@1.3.14"
+  "trustedDependencies": [
+    "esbuild",
+    "sharp"
+  ]
 }

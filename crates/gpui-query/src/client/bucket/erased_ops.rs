@@ -21,6 +21,10 @@ impl<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> ErasedB
         self.inner.gc(now_ms, gc_time_ms, cx);
     }
 
+    fn retains_any(&self) -> bool {
+        self.inner.retains_any()
+    }
+
     fn count(&self) -> usize {
         self.inner.entries.len()
     }

@@ -1,24 +1,17 @@
 ---
-import BaseLayout from "../layouts/BaseLayout.astro";
-import LegalPage from "../components/LegalPage.astro";
-import LegalSection from "../components/LegalSection.astro";
-import { getLegalDoc } from "../lib/legal-content";
-import { renderInlineMarkdown } from "../lib/inline-md";
+import LegalDocument from "#brand/blocks/content/legal-document.astro";
+import { Button } from "#brand/starwind/button/index.ts";
+import Site from "#src/layouts/Site.astro";
+import { legalDocument, legalPages } from "#src/lib/legal";
+import { headTitle } from "#src/lib/page-meta";
 
-// Legal copy lives once in ../lib/legal-content (shared with the /privacy.md
-// and /privacy.txt alt-format generator). Here we only render it to HTML.
-const doc = getLegalDoc("privacy");
-const title = `${doc.title} - gpui-query`;
-const description = doc.description;
+const page = legalPages.privacy;
 ---
-<BaseLayout title={title} description={description} canonicalPath="/privacy">
-  <LegalPage title={doc.title} description={doc.intro} updatedAt={doc.updatedAt}>
-    {doc.sections.map((section) => (
-      <LegalSection title={section.title}>
-        {section.paragraphs.map((p) => (
-          <p set:html={renderInlineMarkdown(p)} />
-        ))}
-      </LegalSection>
-    ))}
-  </LegalPage>
-</BaseLayout>
+
+<Site head={{ title: headTitle(page.title), description: page.description }}>
+  <LegalDocument doc={legalDocument(page)}>
+    <Fragment slot="aside">
+      <Button href="/terms/" variant="secondary">Read the terms</Button>
+    </Fragment>
+  </LegalDocument>
+</Site>

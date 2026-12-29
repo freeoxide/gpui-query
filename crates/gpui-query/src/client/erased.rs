@@ -12,6 +12,7 @@ pub(crate) trait ErasedBucket {
     fn as_any(&self) -> &dyn std::any::Any;
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
     fn gc(&mut self, now_ms: u64, gc_time_ms: u64, cx: &gpui::App);
+    fn retains_any(&self) -> bool;
     fn count(&self) -> usize;
     fn invalidate_matching(&mut self, filter: &QueryKeyFilter, cx: &mut gpui::App);
     fn reset_matching(&mut self, filter: &QueryKeyFilter, cx: &mut gpui::App);

@@ -1,5 +1,7 @@
 //! Request lifecycle helpers and retry-aware fetch functions for query resources.
 
+use std::sync::Arc;
+
 use gpui::{BorrowAppContext as _, Context, Entity};
 
 use crate::client::QueryClient;
@@ -45,15 +47,22 @@ impl<T> FetchedLike<T> for Fetched<T> {
     }
 }
 
-/// Freshness check, `Loading` transition, and signal read in one
-/// `entity.update`; `(None, None)` means no fetch. The bucket sequencer
-/// mints the `RequestId`, shared with `prepare_fetch_query` (no collision).
+/// The fetch task owns this: the cache treats the request as running for as
+/// long as `_running` lives.
+pub(crate) struct StartedFetch {
+    pub request_id: RequestId,
+    pub signal: QuerySignal,
+    _running: Arc<()>,
+}
+
+/// `None` means no fetch is needed. The bucket sequencer mints the
+/// `RequestId`, shared with `prepare_fetch_query` (no collision).
 pub(crate) fn begin_request_on_entity<T, E, C>(
     entity: &Entity<QueryResource<T, E>>,
     cx: &mut Context<C>,
     fetch_mode: QueryFetchMode,
     known_key: Option<QueryKey>,
-) -> (Option<RequestId>, Option<QuerySignal>)
+) -> Option<StartedFetch>
 where
     T: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
@@ -61,8 +70,8 @@ where
 {
     let now_ms = current_time_ms();
 
+    let key = known_key.unwrap_or_else(|| entity.read_with(cx, |r, _| r.key().clone()));
     let maybe_request_id = if cx.has_global::<QueryClient>() {
-        let key = known_key.unwrap_or_else(|| entity.read_with(cx, |r, _| r.key().clone()));
         cx.update_global::<QueryClient, _>(|client, _cx| {
             client.next_request_id_for_key::<T, E>(&key)
         })
@@ -70,7 +79,7 @@ where
         None
     };
 
-    entity.update(cx, |resource, cx| {
+    let (request_id, signal) = entity.update(cx, |resource, cx| {
         let active_before = resource.active_request_id();
         match resource.begin_request_with_id(maybe_request_id, now_ms, fetch_mode) {
             // IgnoreWhileLoading hands back the still-active id unminted;
@@ -79,17 +88,28 @@ where
                 request_id,
                 replaced_request_id: None,
                 ..
-            } if Some(request_id) == active_before => (None, None),
+            } if Some(request_id) == active_before => None,
             QueryBeginResult::Started { request_id, .. }
             | QueryBeginResult::StaleCacheHit { request_id, .. } => {
-                let signal = resource.signal().cloned();
+                let signal = resource.signal().cloned().unwrap_or_default();
                 cx.notify();
-                (Some(request_id), signal)
+                Some((request_id, signal))
             }
-            QueryBeginResult::CacheHit | QueryBeginResult::IgnoredWhileLoading { .. } => {
-                (None, None)
-            }
+            QueryBeginResult::CacheHit | QueryBeginResult::IgnoredWhileLoading { .. } => None,
         }
+    })?;
+
+    let running = if maybe_request_id.is_some() {
+        cx.update_global::<QueryClient, _>(|client, _cx| {
+            client.track_fetch::<T, E>(&key, request_id)
+        })
+    } else {
+        Arc::default()
+    };
+    Some(StartedFetch {
+        request_id,
+        signal,
+        _running: running,
     })
 }
 
@@ -204,7 +224,7 @@ async fn run_query_retry_loop<T, E, Out, F, Fut>(
 /// No-signal wrapper over [`run_query_retry_loop`].
 pub(crate) async fn fetch_with_retry<T, E, Out, F, Fut>(
     fetcher: F,
-    request_id: RequestId,
+    fetch: &StartedFetch,
     retry_policy: &RetryPolicy,
     entity: &gpui::WeakEntity<QueryResource<T, E>>,
     cx: &mut gpui::AsyncApp,
@@ -216,15 +236,21 @@ pub(crate) async fn fetch_with_retry<T, E, Out, F, Fut>(
     Fut: std::future::Future<Output = Result<Out, E>> + Send + 'static,
 {
     let wrapper = move |_: Option<QuerySignal>| fetcher();
-    run_query_retry_loop::<T, E, Out, _, _>(wrapper, request_id, retry_policy, entity, cx, None)
-        .await;
+    run_query_retry_loop::<T, E, Out, _, _>(
+        wrapper,
+        fetch.request_id,
+        retry_policy,
+        entity,
+        cx,
+        None,
+    )
+    .await;
 }
 
 /// Signal variant: each retry hands the fetcher a fresh signal from the resource.
 pub(crate) async fn fetch_signal_with_retry<T, E, Out, F, Fut>(
     fetcher: F,
-    initial_signal: QuerySignal,
-    request_id: RequestId,
+    fetch: &StartedFetch,
     retry_policy: &RetryPolicy,
     entity: &gpui::WeakEntity<QueryResource<T, E>>,
     cx: &mut gpui::AsyncApp,
@@ -238,11 +264,11 @@ pub(crate) async fn fetch_signal_with_retry<T, E, Out, F, Fut>(
     let wrapper = move |sig: Option<QuerySignal>| fetcher(sig.unwrap_or_default());
     run_query_retry_loop::<T, E, Out, _, _>(
         wrapper,
-        request_id,
+        fetch.request_id,
         retry_policy,
         entity,
         cx,
-        Some(initial_signal),
+        Some(fetch.signal.clone()),
     )
     .await;
 }

@@ -46,6 +46,10 @@ criterion = { workspace = true }
 name = "edge_cases"
 bench = false
 
+[[example]]
+name = "folder_sizes"
+required-features = ["hook"]
+
 [[bench]]
 name = "sanitize"
 harness = false

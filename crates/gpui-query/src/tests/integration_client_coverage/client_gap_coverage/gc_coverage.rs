@@ -9,9 +9,10 @@ use crate::tests::test_support::*;
 #[gpui::test]
 fn test_gc_preserves_swr_resources_within_stale_window(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 500);
+    let key = QueryKey::from("swr_gc");
+    let completed_at = crate::client::current_time_ms() + 10_000;
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let key = QueryKey::from("swr_gc");
             let swr = CachePolicy::StaleWhileRevalidate {
                 ttl_ms: 1_000,
                 stale_ms: 5_000,
@@ -22,15 +23,19 @@ fn test_gc_preserves_swr_resources_within_stale_window(cx: &mut TestAppContext) 
                 RequestPolicy::LatestWins,
                 cx,
             );
-            entity.update(cx, |r, _| r.apply_success("data".to_string(), 1_000));
-
-            client.gc_with_time(3_000, cx);
+            entity.update(cx, |r, _| r.apply_success("data".to_string(), completed_at));
+            drop(entity);
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.gc_with_time(completed_at + 2_000, cx);
             assert!(
                 client.query::<String, QueryError>(&key).is_some(),
                 "SWR resource within stale window must survive GC"
             );
 
-            client.gc_with_time(8_000, cx);
+            client.gc_with_time(completed_at + 7_000, cx);
             assert!(
                 client.query::<String, QueryError>(&key).is_none(),
                 "SWR resource past total valid window should be evicted"
@@ -96,22 +101,29 @@ fn test_gc_preserves_loading_infinite_query(cx: &mut TestAppContext) {
 #[gpui::test]
 fn test_gc_evicts_aged_successful_infinite_query(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
+    let key = QueryKey::from("inf_gc_success");
+    let completed_at = crate::client::current_time_ms() + 10_000;
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
-            let key = QueryKey::from("inf_gc_success");
             let entity = client.infinite_resource::<String, QueryError>(key.clone(), cx);
 
             entity.update(cx, |r, _| {
                 let mut seq = RequestSequencer::new();
-                let id = r.begin_fetch_next(&mut seq, 1_000).expect("begin fetch");
-                r.complete_page_success(id, "page0".to_string(), false, true, 1_000);
+                let id = r
+                    .begin_fetch_next(&mut seq, completed_at)
+                    .expect("begin fetch");
+                r.complete_page_success(id, "page0".to_string(), false, true, completed_at);
             });
             assert_eq!(entity.read(cx).status(), QueryStatus::Success);
-
-            client.gc_with_time(3_500, cx);
+            drop(entity);
+        });
+    });
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            client.gc_with_time(completed_at + 2_500, cx);
             assert!(
                 client.infinite_query::<String, QueryError>(&key).is_none(),
-                "successful infinite query aged past success_threshold must be evicted (#1/#133)"
+                "successful infinite query aged past success_threshold must be evicted"
             );
         });
     });
@@ -378,9 +390,8 @@ fn test_evict_oldest_with_only_dead_entries_keeps_bucket_bounded(cx: &mut TestAp
 
         assert_eq!(
             bucket.inner.entries.len(),
-            3,
-            "a bucket of collected entries must still evict on insert instead of \
-             growing past max_entries"
+            1,
+            "every collected entry goes in the same pass"
         );
         assert!(
             bucket
@@ -635,9 +646,7 @@ fn test_evict_oldest_keeps_most_recent_completion_behind_stale_mirror(cx: &mut T
 }
 
 #[gpui::test]
-fn test_resource_with_policies_returns_tracked_entity_when_sweep_evicts_expired_entry(
-    cx: &mut TestAppContext,
-) {
+fn test_sweep_during_get_or_create_keeps_the_held_expired_query(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
@@ -649,7 +658,7 @@ fn test_resource_with_policies_returns_tracked_entity_when_sweep_evicts_expired_
                 cx,
             );
             entity.update(cx, |r, _| r.apply_success("data".to_string(), 1_000));
-            let expired_id = entity.entity_id();
+            let held_id = entity.entity_id();
             let now_ms = crate::client::current_time_ms();
             client.set_gc_counters_for_test(63, now_ms.saturating_sub(2_000));
             let returned = client.resource_with_policies::<String, QueryError>(
@@ -668,15 +677,13 @@ fn test_resource_with_policies_returns_tracked_entity_when_sweep_evicts_expired_
                     .iter()
                     .any(|e| e.entity_id() == returned.entity_id())
             );
-            assert_ne!(returned.entity_id(), expired_id);
+            assert_eq!(returned.entity_id(), held_id);
         });
     });
 }
 
 #[gpui::test]
-fn test_infinite_resource_with_policies_returns_tracked_entity_when_sweep_evicts_expired_entry(
-    cx: &mut TestAppContext,
-) {
+fn test_sweep_during_get_or_create_keeps_the_held_expired_infinite_query(cx: &mut TestAppContext) {
     setup_query_client_with_gc(cx, 1_000);
     cx.update(|cx| {
         cx.update_global::<QueryClient, _>(|client, cx| {
@@ -692,7 +699,7 @@ fn test_infinite_resource_with_policies_returns_tracked_entity_when_sweep_evicts
                 let id = r.begin_fetch_next(&mut seq, 1_000).expect("begin fetch");
                 r.complete_page_success(id, "page0".to_string(), false, true, 1_000);
             });
-            let expired_id = entity.entity_id();
+            let held_id = entity.entity_id();
             let now_ms = crate::client::current_time_ms();
             client.set_gc_counters_for_test(63, now_ms.saturating_sub(2_000));
             let returned = client.infinite_resource_with_policies::<String, QueryError>(
@@ -711,7 +718,7 @@ fn test_infinite_resource_with_policies_returns_tracked_entity_when_sweep_evicts
                     .iter()
                     .any(|e| e.entity_id() == returned.entity_id())
             );
-            assert_ne!(returned.entity_id(), expired_id);
+            assert_eq!(returned.entity_id(), held_id);
         });
     });
 }
