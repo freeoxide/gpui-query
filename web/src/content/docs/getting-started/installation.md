@@ -70,17 +70,12 @@ fn setup_app(cx: &mut gpui::App) {
 }
 ```
 
-`QueryClient::new()` uses the default policies (`Ttl { ttl_ms: 60_000 }`, `LatestWins`). Override them with `with_policies` and tune the garbage-collection window with `with_gc_time`:
+`QueryClient::new()` uses the default policies (`Ttl { ttl_ms: 60_000 }`, `LatestWins`). `with_policies` changes them for resources you create through the client; the hooks read `QueryOptions` instead. Tune the garbage-collection window with `with_gc_time`:
 
 ```rust
 use gpui_query::client::QueryClient;
-use gpui_query::{CachePolicy, core::RequestPolicy};
 
-let client = QueryClient::with_policies(
-    CachePolicy::Ttl { ttl_ms: 60_000 },
-    RequestPolicy::LatestWins,
-)
-.with_gc_time(600_000); // 10 minutes (default is 5)
+let client = QueryClient::new().with_gc_time(600_000); // 10 minutes (default is 5)
 
 cx.set_global(client);
 ```

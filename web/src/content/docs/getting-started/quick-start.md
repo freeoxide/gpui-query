@@ -179,7 +179,7 @@ fn example(m: &gpui::Entity<MutationResource<ToggleTodo, Todo, QueryError>>, cx:
 }
 ```
 
-Mutations default to **no retries**. After a mutation that changes server state, invalidate the affected queries so they refetch:
+Mutations default to **no retries**. After a mutation that changes server state, mark the affected queries stale, so each refetches on its next mount or `fetch_query`:
 
 ```rust
 use gpui::BorrowAppContext as _;

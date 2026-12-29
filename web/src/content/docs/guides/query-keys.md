@@ -134,22 +134,22 @@ fn example(client: &mut QueryClient, cx: &mut gpui::App) {
 
 ### Choosing a filter
 
-- **`Exact`** when you know the full key (for example, after a mutation that updates a single record). `invalidate_queries(Exact(&["users", "42"]))` marks only that user stale; it refetches on its next access.
-- **`Prefix`** when a mutation affects a family of resources. For example, after creating a user, `invalidate_queries(Prefix(&["users"]))` marks the users list and every cached user stale; each refetches on its next access, since invalidation itself starts no request.
+- **`Exact`** when you know the full key (for example, after a mutation that updates a single record). `invalidate_queries(Exact(&["users", "42"]))` marks only that user stale; it refetches on its next mount or `fetch_query`.
+- **`Prefix`** when a mutation affects a family of resources. For example, after creating a user, `invalidate_queries(Prefix(&["users"]))` marks the users list and every cached user stale; each refetches on its next mount or `fetch_query`, since invalidation itself starts no request.
 - **`All`** for global resets, most commonly on logout: `remove_queries(All)` clears the cache, and `reset_queries(All)` clears data and cancels in-flight requests.
 
 ## Patterns
 
 ### Scoped keys for list + detail
 
-Keep the list and a detail view under a shared prefix so one invalidation refreshes both:
+Keep the list and a detail view under a shared prefix so one invalidation marks both stale:
 
 ```rust
 let list = QueryKey::from(["users"]);
 let detail = QueryKey::from(["users", id.as_str()]);
 ```
 
-After an update mutation, `invalidate_queries(Prefix(&["users"]))` marks the list and any cached detail pages stale in one call; the next access to each refetches.
+After an update mutation, `invalidate_queries(Prefix(&["users"]))` marks the list and any cached detail pages stale in one call; each refetches on its next mount or `fetch_query`.
 
 ### Dynamic segments
 

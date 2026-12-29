@@ -23,7 +23,7 @@ let client = QueryClient::with_policies(
 cx.set_global(client);
 ```
 
-`QueryClient::new()` takes no arguments. The default policies are already `CachePolicy::Ttl { ttl_ms: 60_000 }` and `RequestPolicy::LatestWins`; use `QueryClient::with_policies(cache_policy, request_policy)` when you want different defaults. Every [query resource](/docs/api/queries/) created through `resource()` inherits these unless you override them per-resource. The client holds no default retry policy: mutation retries are set per resource with `MutationOptions::retry_policy` (default `no_retries()`) passed to `use_mutation`.
+`QueryClient::new()` takes no arguments. The default policies are already `CachePolicy::Ttl { ttl_ms: 60_000 }` and `RequestPolicy::LatestWins`; use `QueryClient::with_policies(cache_policy, request_policy)` when you want different defaults. They apply to `resource()`, `prepare_fetch_query` and the infinite-query equivalents. The hooks do not read them: `use_query` takes its policies from `QueryOptions`. The client holds no default retry policy: mutation retries are set per resource with `MutationOptions::retry_policy` (default `no_retries()`) passed to `use_mutation`.
 
 ### Constructor
 
@@ -194,7 +194,7 @@ pub enum QueryKeyFilter<'a> {
 fn invalidate_queries(&mut self, filter: &QueryKeyFilter, cx: &mut App)
 ```
 
-Mark matching resources as stale by clearing their cache freshness. Does not cancel active requests. The next time a stale resource is accessed, it will trigger a refetch.
+Mark matching resources as stale by clearing their cache freshness. Does not cancel active requests. A stale query refetches on its next mount or `fetch_query`.
 
 ```rust
 cx.update_global::<QueryClient, _>(|client, cx| {
@@ -318,4 +318,4 @@ Rust's type system treats `Entity<QueryResource<User>>` and `Entity<QueryResourc
 
 Each bucket is stored as a type-erased `Box<dyn ErasedBucket>` trait object keyed by `TypeId` of `(T, E)`; mutation buckets use the analogous `ErasedMutationBucket`. Both erased traits are crate-private implementation details, not public API. Bulk operations like `invalidate_queries` iterate across all buckets through the trait, without needing to know the concrete types. Typed access methods like `resource::<User, MyError>()` downcast to the correct bucket.
 
-This means `invalidate_queries` with `QueryKeyFilter::All` will touch every query regardless of its data type, which is usually what you want after a logout or a global state reset.
+This means `invalidate_queries` with `QueryKeyFilter::All` touches every query regardless of its data type. It keeps the data. After a logout, use `reset_queries`, which clears it.

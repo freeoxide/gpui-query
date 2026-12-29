@@ -12,10 +12,6 @@ Observers bridge gpui-query's resources to GPUI's reactivity. An observer attach
 There is a single generic implementation, `Observer<R>`, parameterized over the resource kind. Three type aliases name the concrete observers you will use:
 
 ```rust
-use gpui_query::client::{
-    QueryObserver, InfiniteQueryObserver, MutationObserver,
-};
-
 type QueryObserver<T, E> = Observer<QueryResource<T, E>>;
 type InfiniteQueryObserver<T, E> = Observer<InfiniteQueryResource<T, E>>;
 type MutationObserver<V, T, E> = Observer<MutationResource<V, T, E>>;

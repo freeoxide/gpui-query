@@ -5,7 +5,7 @@ group: Guides
 order: 11
 ---
 
-The companion crate `gpui-query-http` turns your server's HTTP cache headers into a gpui-query `CachePolicy`. Two pieces: a parser that derives the policy from response headers, and an in-memory `HttpCache` you can layer over any HTTP client. The server drives cache TTLs, and a relaunch refetch can be a cheap `304 Not Modified`.
+The companion crate `gpui-query-http` turns your server's HTTP cache headers into a gpui-query `CachePolicy`. Two pieces: a parser that derives the policy from response headers, and an in-memory `HttpCache` you can layer over any HTTP client. The server drives cache TTLs, and a stale entry can be refreshed with a cheap `304 Not Modified`.
 
 ```sh
 cargo add gpui-query-http
@@ -120,7 +120,7 @@ The future is bound by `MaybeSend` (re-exported from `gpui_query_http`): exactly
 
 `HttpBackend::fetch_with_headers` has a default body that delegates to `fetch`, so existing implementations keep compiling. That default drops the request headers, so a real backend must override it, forward the headers, and return `true` from `forwards_request_headers`. When a backend reports `false` and the request carries headers, the cache fails closed: it declines to store a `Vary` response and evicts the variant on a `304` that updates `Vary`, returning `CachePolicy::NoCache` instead of poisoning a variant. `ReqwestBackend` forwards headers and strips caller-supplied `If-None-Match` and `If-Modified-Since` because the cache owns revalidation, then inserts only its own conditionals.
 
-## Persisting ETags for cheap 304s
+## Persisting ETags
 
 `CacheMeta` is the HTTP cache metadata extracted from a response. It holds the validators a backend resends to make a refetch cheap:
 
@@ -134,7 +134,7 @@ pub struct CacheMeta {
 }
 ```
 
-With the `persist` feature on `gpui-query`, attach a serialized `CacheMeta` to a fetched value with `Fetched::with_meta`. It lands in `PersistedEntry::meta` and round-trips back through persistence, so after a relaunch the next fetch can send `If-None-Match` / `If-Modified-Since` and turn into a `304` with no body transfer:
+With the `persist` feature on `gpui-query`, attach a serialized `CacheMeta` to a fetched value with `Fetched::with_meta`. It lands in `PersistedEntry::meta` and is saved with the entry:
 
 ```rust
 use gpui_query::core::Fetched;
@@ -143,7 +143,7 @@ let fetched = Fetched::with_policy(data, policy)
     .with_meta(serde_json::to_value(&meta).unwrap());
 ```
 
-This is what closes the loop with [Persistence](/docs/guides/persistence/): the ETag survives a process restart, and hydration re-primes the cache.
+`HttpCache` starts empty after a restart and cannot load saved metadata, so its first fetch of a URL is a full request. To revalidate sooner, read `meta` from the snapshot that [`load_persisted`](/docs/guides/persistence/#restore-on-cold-start) returns, build the headers with `Conditionals::from_meta`, and send the request yourself.
 
 ## Next steps
 

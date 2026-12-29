@@ -28,7 +28,7 @@ Versions up to 0.3.1 build against gpui 0.2.2, where an app starts with `Applica
 3. `accept_current_request(request_id) -> Option<RequestGuard>`: `Some` ONLY if `request_id` is still the active one. A superseded fetch gets `None`.
 4. `complete_success(guard, data, now_ms)` / `complete_failure(guard, error, now_ms)` consume the single-use `RequestGuard` by value.
 
-**`RequestGuard` is the authoritative stale-write protection.** A cancelled or superseded async task can `accept` → `None` and its result is silently discarded. Do NOT rely on a `signal.is_cancelled()` check after the fetch returns (the TOCTOU window); the guard is what guarantees correctness. The hooks wrap all of this for you; you only touch `accept`/`complete` directly via `fetch_query_with_signal` or `PreparedFetch`.
+**`RequestGuard` is the authoritative stale-write protection.** A cancelled or superseded async task can `accept` → `None` and its result is silently discarded. Do NOT rely on a `signal.is_cancelled()` check after the fetch returns (the TOCTOU window); the guard is what guarantees correctness. The hooks wrap all of this for you; you only complete a fetch yourself through `PreparedFetch` or a manual resource.
 
 **Status states** (`QueryStatus`, `#[derive(Default)]` so `Idle` is the start):
 
@@ -159,7 +159,7 @@ pub fn mutate_with_callbacks<V, T, E, C, F, Fut>(
 );
 ```
 
-`MutationCallbacks::new().on_success(|t: &T| ...).on_error(|e: &E| ...).on_settled(|opt_t: Option<&T>, opt_e: Option<&E>| ...)`. The closures are `Fn(&T)` / `Fn(&E)` / `Fn(Option<&T>, Option<&E>)` (borrowed, not owned); they fire on the terminal outcome (after retries exhaust / first success), run outside any entity borrow, and are safe to call `entity.update()` inside.
+`MutationCallbacks::new().on_success(|t: &T| ...).on_error(|e: &E| ...).on_settled(|opt_t: Option<&T>, opt_e: Option<&E>| ...)`. The closures are `Fn(&T)` / `Fn(&E)` / `Fn(Option<&T>, Option<&E>)` (borrowed, not owned); they fire on the terminal outcome (after retries exhaust / first success), and get no `cx`, so they cannot update entities or the client. To invalidate queries on success, `cx.observe` the mutation entity and check for `MutationStatus::Success`.
 
 ```rust
 use gpui_query::hook::{use_mutation, mutate_with_callbacks, MutationCallbacks};
@@ -194,7 +194,7 @@ cx.update_global::<gpui_query::QueryClient, _>(|c, cx| {
         cx,
     );
 });
-// On settle: invalidate_queries so the real fetcher overwrites it.
+// On settle: call invalidate_queries from a cx.observe on the mutation entity.
 ```
 
 `set_query_data` saves the previous data; the resource exposes `rollback_to_previous()` if you need to undo on failure.
@@ -287,7 +287,7 @@ let (mapped, query_entity, subs) = use_query_select(
 // mapped.read(cx).data()  -> Option<usize>
 ```
 
-Store **both** subscriptions (`(query_sub, mapped_sub)`) or the projection stops updating. The transform closure runs on every `MappedQueryResource::data()` call (no output cache); for expensive transforms, bind `let data = mapped.read(cx).data();` once per render and reuse. The mapped entity re-syncs from the source only when the source `T` actually changed (`PartialEq`), so unchanged notifications pay just an `Arc::clone`.
+Store **both** subscriptions (`(query_sub, mapped_sub)`) or the projection stops updating. The transform closure runs on every `MappedQueryResource::data()` call (no output cache); for expensive transforms, bind `let data = mapped.read(cx).data();` once per render and reuse. The mapped entity re-syncs only when the source data was written since the last sync (a data epoch, not a `PartialEq` compare).
 
 ## CachePolicy
 
@@ -299,7 +299,7 @@ Store **both** subscriptions (`(query_sub, mapped_sub)`) or the projection stops
 | `Ttl { ttl_ms }` | Serve fresh within TTL. | `is_fresh(age)` when `age <= ttl_ms` (**inclusive** boundary, opposite of HTTP `max-age`; mind the off-by-one). |
 | `StaleWhileRevalidate { ttl_ms, stale_ms }` | `[0, ttl]` fresh; `[ttl, ttl+stale]` serve stale + background revalidate; past `ttl+stale` expired. | `is_stale_but_serveable(age)` in the stale window. |
 
-Helper methods: `can_short_circuit()` (Ttl/SWR), `can_serve_stale()` (SWR only), `is_fresh(age)`, `is_stale_but_serveable(age)`, `is_expired(age)`, `ttl_ms()`, `total_valid_ms()` (Ttl → `ttl_ms`; SWR → `ttl_ms + stale_ms` saturating). `ttl_ms == 0` behaves like `NoCache` (only `debug_assert`s in debug builds).
+Helper methods: `can_short_circuit()` (Ttl/SWR), `can_serve_stale()` (SWR only), `is_fresh(age)`, `is_stale_but_serveable(age)`, `is_expired(age)`, `ttl_ms()`, `total_valid_ms()` (Ttl → `ttl_ms`; SWR → `ttl_ms + stale_ms` saturating). `Ttl { ttl_ms: 0 }` is fresh only at age 0. `StaleWhileRevalidate { ttl_ms: 0, .. }` serves stale at once while it revalidates.
 
 ## RetryPolicy
 
@@ -326,7 +326,7 @@ pub struct RetryPolicy {
 - exponential off → constant `retry_delay_ms`.
 - exponential on → `retry_delay_ms * 2^attempt`, where the shift is clamped to 62 (prevents overflow) and the multiply is saturating; then `.min(max_retry_delay_ms).min(3_600_000)`, a **hard 1-hour ceiling** regardless of config.
 
-`should_retry(current_retries)` = `current_retries < max_retries`. The rest-state contract is uniform across families: `retry_count` is nonzero only mid-retry-sequence, 0 after an accepted success or terminal failure, and discards never touch it. Mutations reach that state by resetting on `begin`; queries reset inside the accept guard on completion.
+`should_retry(current_retries)` = `current_retries < max_retries`. The rest-state contract is uniform across families: `retry_count` is nonzero only mid-retry-sequence, 0 after an accepted success or terminal failure, and discards or a mutation `cancel()` never touch it. Mutations reach that state by resetting on `begin`; queries reset inside the accept guard on completion.
 
 ## QueryKey + QueryKeyFilter
 
@@ -356,7 +356,7 @@ A GPUI `Global`. Set once: `cx.set_global(QueryClient::new())`. Access from anyw
 
 **Construction:**
 - `QueryClient::new()`: defaults (`Ttl 60s`, `LatestWins`, `gc_time_ms: 300_000`).
-- `QueryClient::with_policies(cache, request)`: custom default policies for resources created via `resource()` (per-query `QueryOptions` still overrides).
+- `QueryClient::with_policies(cache, request)`: default policies for `resource()` and `prepare_fetch_query`. Hooks ignore them and read `QueryOptions`.
 - `.with_gc_time(ms)`: how long an unused query stays cached (`Success` stays twice as long). Values `< 1000` are clamped to `1000`, except `0`, which drops a query with its last handle and turns automatic sweeps off. Set it before the client creates any query.
 
 **Resource access** (type-partitioned by `(T, E)`):
@@ -376,12 +376,12 @@ client.set_query_data::<Vec<User>, MyError>("users", data, cx)      // creates r
 
 **Bulk operations** (take `&QueryKeyFilter`, operate across all query + infinite buckets):
 ```rust
-client.invalidate_queries(&filter, cx)   // clears last_updated_at; DATA RETAINED but now stale -> next read refetches
+client.invalidate_queries(&filter, cx)   // clears last_updated_at; DATA RETAINED but now stale -> next mount or fetch_query refetches
 client.reset_queries(&filter, cx)        // back to Idle, clears data/error
 client.remove_queries(&filter)           // drops entries entirely (no cx needed)
 client.cancel_queries(&filter, cx)       // cooperative-cancel in-flight (signal.cancel() + mark_ignored_result)
 ```
-`invalidate_queries` is the workhorse after a mutation: it marks matching keys stale so the next `use_query` mount or read refetches, without dropping the cached value (avoids a loading flash).
+`invalidate_queries` is the workhorse after a mutation: it marks matching keys stale so the next `use_query` mount or `fetch_query` refetches, without dropping the cached value (avoids a loading flash).
 
 **GC and diagnostics:**
 - Retention: a query stays cached after its last view closes, so a remount finds the data. `Success` and still-running loads stay for twice the GC time (`Success` longer while a stale-while-revalidate policy can serve it), `Idle`/`Failure`/`Cancelled` for the GC time, `NoCache` not at all. The time counts from the last fetch or mount, or the last sweep that found the query in use, not from the view closing. A query in use is never collected. An infinite list is reused only while fresh.
@@ -391,7 +391,7 @@ client.cancel_queries(&filter, cx)       // cooperative-cancel in-flight (signal
 
 **Imperative fetch / prefetch** (no observer attached; for warming the cache outside a component):
 ```rust
-// fetchQuery: forced, always returns a PreparedFetch.
+// fetchQuery: ignores the cache; returns None only if IgnoreWhileLoading meets a running fetch.
 if let Some(p) = client.prepare_fetch_query::<UserData, MyError>("user/42", cx) {
     let signal = p.signal.clone();
     let entity = p.entity.clone();
@@ -414,7 +414,7 @@ if let Some(p) = client.prepare_prefetch_query::<T, E>(key, cache, request, cx) 
 
 Beyond hooks, the entity itself exposes (call inside `entity.update(cx, |r, cx| …)`):
 
-- `cancel(error: E) -> bool`: Loading → Cancelled, stashes current data into `previous_data`. **No-op (returns `false`) unless currently Loading.** `MutationResource::cancel(error: E)` has the same shape; cancel takes an `E`, not unit.
+- `cancel(error: E) -> bool`: Loading → Cancelled, stashes current data into `previous_data`. **No-op (returns `false`) unless currently Loading.** `MutationResource::cancel(error: E)` returns nothing and ends in `Failure`.
 - `reset()`: back to Idle; clears data / error / diagnostic counters, preserves policies and key.
 - `set_data(data)` / `clear_data()`: optimistic primitives (write or clear without a fetch); `rollback_to_previous()` undoes a `set_query_data` / `set_data`.
 - `is_data_stale()`: staleness heuristic; `complete_current_success(request_id, data, now_ms)` / `complete_current_failure(request_id, err, now_ms)` do accept + complete in one call for manual flows.
@@ -429,7 +429,7 @@ let sub = QueryObserver::new(&entity)
     .observe(cx)?;   // Option<Subscription>: None if entity already dropped
 ```
 
-**Re-renders fire ONLY when `observable_status()` changes.** `increment_retry()` / `prepare_retry()` (status stays `Loading`) and `set_current_task` do NOT re-render; this is why a 3-retry mutation doesn't paint 3 times. Set `notify_on_status_change_only: false` to get a notify on every entity mutation.
+**Re-renders fire only when `observable_status()` or the data changes.** `increment_retry()` / `prepare_retry()` (status stays `Loading`) and `set_current_task` do NOT re-render; this is why a 3-retry mutation doesn't paint 3 times. Set `notify_on_status_change_only: false` to get a notify on every entity mutation.
 
 **Subscription retention is mandatory.** A hook's returned `Subscription` must outlive the component's interest; dropping it detaches the observer and the component stops reacting. `use_query_select` returns **two** subscriptions (query + mapped observer); store both, usually as a tuple field.
 

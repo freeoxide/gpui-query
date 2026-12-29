@@ -9,7 +9,7 @@ Every query in gpui-query has a cache policy. The policy determines whether a fe
 
 ## Cache policies
 
-There are three variants of `CachePolicy`. The default is `Ttl { ttl_ms: 60_000 }`, a 60-second TTL. You can override it per query or set a different default when constructing the [QueryClient](/docs/api/query-client/).
+There are three variants of `CachePolicy`. The default is `Ttl { ttl_ms: 60_000 }`, a 60-second TTL. You can override it per query.
 
 ### NoCache
 
@@ -62,16 +62,7 @@ The freshness half of those two decisions lives in the resource: `should_short_c
 
 ## Setting the policy
 
-Pass the policy when creating a `QueryClient` to set the app-wide default.
-
-```rust
-cx.set_global(QueryClient::with_policies(
-    CachePolicy::StaleWhileRevalidate { ttl_ms: 30_000, stale_ms: 60_000 },
-    RequestPolicy::LatestWins,
-));
-```
-
-Override per query through `QueryOptions`:
+The hooks take their policy from `QueryOptions`:
 
 ```rust
 let opts = QueryOptions::new(QueryKey::from(["notifications"]))
@@ -154,7 +145,7 @@ The [QueryClient](/docs/api/query-client/) has bulk methods that operate across 
 
 ### Invalidation
 
-`invalidate_queries` clears cache freshness on matching resources. The next access to those queries will trigger a refetch. It does not cancel in-flight requests.
+`invalidate_queries` clears cache freshness on matching resources. Each refetches on its next mount or `fetch_query`. It does not cancel in-flight requests.
 
 ```rust
 cx.update_global::<QueryClient, _>(|client, cx| {
@@ -162,7 +153,7 @@ cx.update_global::<QueryClient, _>(|client, cx| {
 });
 ```
 
-This is the standard pattern after a mutation: invalidate the affected query prefix so the next read fetches fresh data.
+This is the standard pattern after a mutation: invalidate the affected query prefix so the next mount fetches fresh data. For a list that is on screen, also call `fetch_query`.
 
 ### Removal
 
@@ -292,23 +283,21 @@ let (entity, _sub) = use_query_with_policy(
 
 The server policy replaces the resource's stored policy immediately after `complete_success`, so subsequent freshness and SWR checks use the server's TTL. Returning `Fetched::new(data)` (or using the plain `Result<T, E>` hooks) leaves the caller's policy untouched. Server-wins is strictly opt-in.
 
-`Fetched::with_meta` requires the `persist` feature. The opaque `meta` flows into `PersistedEntry::meta` when the resource is persisted, so it survives a cold start. See [Persistence](/docs/guides/persistence/). For the full HTTP `Cache-Control` and ETag flow, see [HTTP caching](/docs/guides/http-caching/).
+`Fetched::with_meta` requires the `persist` feature. The opaque `meta` flows into `PersistedEntry::meta` when the resource is persisted. See [Persistence](/docs/guides/persistence/). For the full HTTP `Cache-Control` and ETag flow, see [HTTP caching](/docs/guides/http-caching/).
 
 ## Putting it together
 
 A typical setup looks like this:
 
 ```rust
-// App-wide defaults: 30s TTL with 60s stale window, latest-wins dedup, 10-minute GC
-cx.set_global(
-    QueryClient::with_policies(
-        CachePolicy::StaleWhileRevalidate { ttl_ms: 30_000, stale_ms: 60_000 },
-        RequestPolicy::LatestWins,
-    )
-    .with_gc_time(10 * 60 * 1_000),
-);
+// Keep unused queries for 10 minutes instead of 5.
+cx.set_global(QueryClient::new().with_gc_time(10 * 60 * 1_000));
+
+// One policy to share between queries.
+const LIVE: CachePolicy = CachePolicy::StaleWhileRevalidate { ttl_ms: 30_000, stale_ms: 60_000 };
+let opts = QueryOptions::new("users").cache_policy(LIVE);
 ```
 
-Then override per query as needed. A real-time notifications feed might use `NoCache`. A rarely-changing config endpoint might use `Ttl { ttl_ms: 300_000 }`.
+Pick a policy per query. A real-time notifications feed might use `NoCache`. A rarely-changing config endpoint might use `Ttl { ttl_ms: 300_000 }`.
 
 See [Queries](/docs/api/queries/) for how to define queries that use these policies, [QueryClient](/docs/api/query-client/) for the full client API, and [Error Handling](/docs/guides/error-handling/) for what happens when a fetch fails.

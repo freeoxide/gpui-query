@@ -152,9 +152,9 @@ pub fn mutate<V, T, E, C, F, Fut>(
     );
 }
 
-/// Callbacks fire on the terminal outcome only, outside any entity borrow (safe
-/// to call `entity.update()`). Dropping the entity aborts the run, so do not rely
-/// on a callback then.
+/// Callbacks fire on the terminal outcome only and get no `cx`: observe the
+/// entity to update GPUI state. Dropping the entity aborts the run, so do not
+/// rely on a callback then.
 pub fn mutate_with_callbacks<V, T, E, C, F, Fut>(
     entity: &Entity<MutationResource<V, T, E>>,
     variables: V,

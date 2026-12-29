@@ -199,7 +199,7 @@ let (users, _sub) = use_query_with_policy(
 ```
 
 > [!TIP]
-> The plain `Result<T, E>` `use_query` is unchanged. Reach for `use_query_with_policy` only when the server can return a `CachePolicy` (typically HTTP APIs with `Cache-Control` / `Expires` headers).
+> The plain `Result<T, E>` `use_query` is unchanged. Reach for `use_query_with_policy` only when the server can return a `CachePolicy` (typically HTTP APIs with `Cache-Control` headers).
 
 See the [HTTP caching guide](/docs/guides/http-caching/) for `cache_policy_from_headers`, and [Caching: server wins with `Fetched<T>`](/docs/guides/caching/#server-wins-with-fetched-t) for the full server-wins contract.
 
@@ -316,17 +316,19 @@ fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoE
 | `set_data(data)` | Optimistic update: stores current data as previous, sets new data |
 | `clear_data()` | Moves current data to `previous_data` and clears it; status drops from `Success` to `Idle` |
 
-`set_data()` is the core mechanism for optimistic updates. It stores the current data in `previous_data` so you can call `rollback_to_previous()` if the mutation fails.
+`set_data()` is the core mechanism for optimistic updates. It stores the current data in `previous_data` so you can call `rollback_to_previous()` if the mutation fails. These methods do not notify on their own, so call `cx.notify()` to re-render.
 
 ```rust
 // Optimistic update before a mutation
-entity.update(cx, |r, _| {
+entity.update(cx, |r, cx| {
     r.set_data(optimistic_users.clone());
+    cx.notify();
 });
 
 // If mutation fails, roll back
-entity.update(cx, |r, _| {
+entity.update(cx, |r, cx| {
     r.rollback_to_previous();
+    cx.notify();
 });
 ```
 
@@ -350,8 +352,9 @@ entity.update(cx, |r, _| {
 });
 
 // Cancel an in-flight request
-entity.update(cx, |r, _| {
+entity.update(cx, |r, cx| {
     r.cancel(MyError::Cancelled);
+    cx.notify();
 });
 ```
 

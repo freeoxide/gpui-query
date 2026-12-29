@@ -131,13 +131,13 @@ With `QueryClient` set as a global, every `use_query` call with the same key res
 cx.set_global(gpui_query::QueryClient::new());
 ```
 
-That cache is also what makes bulk operations possible: `invalidate_queries(Prefix(&["users"]))` refreshes the whole users subtree in one call, and `remove_queries(All)` clears the cache on logout. With raw `cx.spawn` you have no central registry, so there is nothing to invalidate or clear.
+That cache is also what makes bulk operations possible: `invalidate_queries(Prefix(&["users"]))` marks the whole users subtree stale in one call, and `remove_queries(All)` clears the cache on logout. With raw `cx.spawn` you have no central registry, so there is nothing to invalidate or clear.
 
 ## Imperative control without the boilerplate
 
 gpui-query still gives you the imperative escape hatches you would write by hand:
 
-- [`fetch_query`](/docs/api/queries/): refetch on demand (button click, timer).
+- [`fetch_query`](/docs/api/queries/): fetch on demand (button click, timer) once the cached data is stale.
 - `QueryClient::prepare_fetch_query` / `prepare_prefetch_query`: fetch or prefetch without subscribing, the equivalent of `queryClient.fetchQuery` / `prefetchQuery`.
 - `get_query_data` / `set_query_data`: read or seed the cache directly for optimistic updates.
 

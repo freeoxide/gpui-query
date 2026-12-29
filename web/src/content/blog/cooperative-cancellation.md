@@ -51,28 +51,22 @@ The contract is short:
 
 ## Where to check the signal
 
-The most important place is between retry attempts. `RetryPolicy` will keep retrying a failing request up to `max_retries` times, and without a cancellation check that means a doomed query can keep working for seconds after nobody wants the result.
+The library checks before each retry, so a superseded query does not start another attempt. It cannot stop an attempt that is already running. Check the signal between the steps of a long one, such as pages, files or chunks:
 
 ```rust
-use gpui_query::core::{QuerySignal, RetryPolicy};
+use gpui_query::core::QuerySignal;
 
 async fn fetch_users(signal: QuerySignal) -> Result<Vec<User>, MyError> {
-    let policy = RetryPolicy::default(); // 3 retries, exponential backoff
-    for attempt in 0..=policy.max_retries {
+    let mut users = Vec::new();
+    for page in 0..PAGES {
         if signal.is_cancelled() {
             return Err(MyError::Cancelled);
         }
-        match do_request().await {
-            Ok(users) => return Ok(users),
-            Err(e) if attempt == policy.max_retries => return Err(e),
-            Err(_) => sleep(backoff(attempt)).await,
-        }
+        users.extend(fetch_page(page).await?);
     }
-    unreachable!()
+    Ok(users)
 }
 ```
-
-Long-running scans and paginated fetches should also poll `is_cancelled()` at their natural chunk boundaries.
 
 ## How LatestWins uses it
 
@@ -80,6 +74,6 @@ Long-running scans and paginated fetches should also poll `is_cancelled()` at th
 
 ## Takeaways
 
-`QuerySignal` is an `Arc<AtomicBool>`: cheap to clone and lock-free to read. Check `is_cancelled()` at retry and chunk boundaries inside your fetcher. Resets, manual cancels, and `LatestWins` all go through the same signal.
+`QuerySignal` is an `Arc<AtomicBool>`: cheap to clone and lock-free to read. Check `is_cancelled()` between the steps of a long fetcher. Resets, manual cancels, and `LatestWins` all go through the same signal.
 
 If your fetcher never checks the signal, nothing breaks. It won't stop early. Treat the signal as a contract between your fetcher and the client: honor it, and abandoned queries cost you almost nothing.

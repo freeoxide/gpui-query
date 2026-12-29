@@ -163,7 +163,7 @@ mutation_entity.read_with(cx, |mutation, _| {
 });
 ```
 
-Mutations also track a retry count. Call `should_retry()` to check whether the retry policy allows another attempt, then call `retry()` to transition back to `Loading`. See [Retry](/docs/guides/retry/) for the full retry configuration.
+Mutations also track a retry count. To try again after a failure, call `mutate` again. `retry()` only moves the resource back to `Loading` for code that drives it by hand; it does not run the mutator. See [Retry](/docs/guides/retry/) for the full retry configuration.
 
 ## Best practices
 

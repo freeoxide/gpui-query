@@ -26,7 +26,7 @@ export const snippets = [
   },
   {
     value: "refetch",
-    label: "Refetch after a change",
+    label: "Mark stale after a change",
     code: rustUnder(quickStart, "## A tiny mutation", "invalidate_queries"),
     link: { label: "Mutations", href: "/docs/api/mutations/" },
   },

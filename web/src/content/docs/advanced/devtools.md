@@ -51,7 +51,7 @@ The fields:
 | `cache_policy` | Label from the configured `CachePolicy`: `"No cache"`, `"Cache TTL 60s"`, or `"Stale-while-revalidate TTL 60s stale 60s"`. |
 | `cache_age_ms` | Age in milliseconds of the last completed request, success or failure. `None` when no completed request is on record: never fetched, seeded via `set_query_data`, or invalidated. That does not mean the resource holds no data. |
 | `cache_hits` | How many times this resource returned cached data instead of fetching. |
-| `retry_count` | How many retries the current or most recent fetch has attempted. |
+| `retry_count` | How many retries the running fetch has attempted. It returns to 0 when the fetch ends. |
 
 ## Basic usage
 
@@ -119,7 +119,7 @@ for q in &diag.queries {
 
 ### Spot flaky endpoints
 
-Look at `retry_count`. A count at or near your `RetryPolicy` cap (3 retries by default) means the fetch keeps failing and the policy keeps re-attempting it, which points at a flaky or down endpoint.
+Look at `retry_count`. A count at or near your `RetryPolicy` cap (3 retries by default) means the running fetch keeps failing and the policy keeps re-attempting it, which points at a flaky or down endpoint.
 
 ```rust
 for q in &diag.queries {

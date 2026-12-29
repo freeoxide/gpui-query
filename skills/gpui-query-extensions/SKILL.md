@@ -230,7 +230,7 @@ impl FilePersister {
 impl Persister for FilePersister { async fn load(&self) -> Result<PersistSnapshot, PersistError>; async fn save(&self, &PersistSnapshot) -> Result<(), PersistError>; }
 ```
 
-**Atomic durable write** (`save`): ensure parent dir → serialize → write to a sibling `tempfile::NamedTempFile` → `sync_all` (fsync) → on macOS issue `F_FULLFSYNC` (flushes the drive's own cache; best-effort, logged on failure) → `tempfile`'s `.persist()` renames over the target (`rename(2)` POSIX / `MoveFileEx` Windows) → on POSIX, fsync the **parent directory** so the rename is durable across power loss. Writes serialize through an internal `Mutex`, so concurrent `save` calls from the background executor never interleave temp-file lifecycles.
+**Atomic durable write** (`save`): ensure parent dir → serialize → write to a sibling `tempfile::NamedTempFile` → `sync_all` (fsync; Rust uses `F_FULLFSYNC` on macOS) → `tempfile`'s `.persist()` renames over the target (`rename(2)` POSIX / `MoveFileEx` Windows) → on POSIX, fsync the **parent directory** so the rename is durable across power loss. Writes serialize through an internal `Mutex`, so concurrent `save` calls from the background executor never interleave temp-file lifecycles.
 
 Loads are capped at 64 MiB by default (`with_max_load_bytes`); a file over the cap fails the load with a typed error instead of being read unbounded. Newly created parent directories get mode `0o700` on Unix (pre-existing directories keep their mode), and the cache file itself stays owner-only. `in_cache_dir(app_name)` validates `app_name` as a single path component (not empty, no separators, no `..`, not absolute) and returns `PersistError::BadPath` otherwise; on Windows the cache dir resolves under `%LOCALAPPDATA%`.
 
@@ -348,7 +348,7 @@ Two independent pieces:
 1. **`cache_policy_from_headers`**: pure header → `CachePolicy` ("server wins"). Hand the result to `Fetched::with_policy(data, policy)` so the resource adopts the server's TTL.
 2. **`HttpCache<B>`**: a URL-keyed in-memory layer over any `HttpBackend`, behind a single lock, with entry and per-body caps (1,000 variants and 8 MiB by default). Fresh entries short-circuit the network; stale entries revalidate with `If-None-Match` / `If-Modified-Since`; a `304` re-serves the cached body without transferring a new one. Responses with `Vary` are stored per selecting-header variant when fetched via `fetch_with_headers`. This is the cheap-revalidation cache that lives *inside* your fetcher, orthogonal to gpui-query's own resource cache.
 
-`CacheMeta` is `Serialize + Deserialize` so a persistence layer can store it alongside the body and rehydrate a cold start with valid `ETag`s for cheap `304` refetches right after launch. It uses `SystemTime` (epoch-relative, serde-supported), **never** `Instant` (no serde, meaningless across restarts).
+`CacheMeta` is `Serialize + Deserialize` so a persistence layer can store it. `HttpCache` starts empty on each run and cannot load it back; to revalidate after a restart, build `Conditionals::from_meta` from the loaded snapshot and send the request yourself. It uses `SystemTime` (epoch-relative, serde-supported), **never** `Instant` (no serde, meaningless across restarts).
 
 ---
 
@@ -442,6 +442,8 @@ pub enum HttpError {
     InvalidPolicy(#[from] ParseError),
     #[error("received 304 without a cached body for {url:?}")]
     NotModifiedWithoutCachedBody { url: String },
+    #[error("received 304 without sending a validator")]
+    NotModifiedWithoutValidator,
     #[error("cache mutex poisoned")]
     Poisoned,
 }
@@ -496,21 +498,17 @@ struct Release { tag: String }
 static TOKIO: std::sync::LazyLock<tokio::runtime::Runtime> =
     std::sync::LazyLock::new(|| tokio::runtime::Runtime::new().expect("tokio runtime"));
 
-// One cache per app, shared across fetchers. Wrap it in an `Arc`: `HttpCache`
-// is NOT `Clone` (it holds a `Mutex`), so clone the `Arc`, not the cache.
-fn http_cache() -> std::sync::Arc<HttpCache<ReqwestBackend>> {
-    std::sync::Arc::new(HttpCache::new(ReqwestBackend::from_client(reqwest::Client::new())))
-}
+// One cache per app, shared across fetchers. `HttpCache` is not `Clone`.
+static HTTP_CACHE: std::sync::LazyLock<HttpCache<ReqwestBackend>> =
+    std::sync::LazyLock::new(|| HttpCache::new(ReqwestBackend::from_client(reqwest::Client::new())));
 
 fn fetch_releases<V: 'static>(cx: &mut gpui::Context<V>) {
-    let cache = http_cache();
     let (entity, _sub) = use_query_with_policy::<Release, QueryError, _, _, _>(
         QueryOptions::new(["releases", "latest"]),
-        move |_signal| {
-            let cache = cache.clone();     // cheap Arc clone, one per fetch invocation
+        |_signal| {
             async move {
                 // 1. HttpCache.fetch handles fresh short-circuit / 304 revalidation.
-                let request = async move { cache.fetch("https://api.example.com/releases/latest").await };
+                let request = HTTP_CACHE.fetch("https://api.example.com/releases/latest");
                 let (body, policy, meta) = TOKIO
                     .spawn(request)
                     .await
@@ -523,8 +521,7 @@ fn fetch_releases<V: 'static>(cx: &mut gpui::Context<V>) {
                 // 2. Server wins: adopt the response's CachePolicy.
                 let mut fetched = Fetched::with_policy(release, policy);
 
-                // 3. (persist feature) Carry CacheMeta so the next cold start
-                //    can issue a conditional GET immediately.
+                // 3. (persist feature) Save CacheMeta with the entry.
                 if let Some(m) = meta {
                     fetched = fetched.with_meta(serde_json::to_value(m).unwrap());
                 }
@@ -548,7 +545,7 @@ impl<T> Fetched<T> {
 }
 ```
 
-`Fetched::with_meta` requires the `persist` feature; the `meta` flows into `PersistedEntry::meta` when the resource is persisted, enabling cold-start revalidation.
+`Fetched::with_meta` requires the `persist` feature; the `meta` flows into `PersistedEntry::meta` when the resource is persisted.
 
 ---
 

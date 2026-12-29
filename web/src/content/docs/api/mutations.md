@@ -7,7 +7,7 @@ order: 4
 
 Mutations handle write operations: creating a user, updating a record, deleting a resource. Unlike [Queries](/docs/api/queries/), mutations don't run automatically. You trigger them explicitly, and they manage their own loading/success/failure lifecycle.
 
-A mutation does not touch the query cache on its own. If you need to invalidate or refetch queries after a mutation succeeds, do that in an `on_success` callback. The library doesn't guess which queries a mutation should affect.
+A mutation does not touch the query cache on its own. If you need to invalidate or refetch queries after a mutation succeeds, observe the mutation entity, as in [Putting it together](#putting-it-together). The library doesn't guess which queries a mutation should affect.
 
 ## `use_mutation`
 
@@ -90,9 +90,9 @@ pub fn mutate_with_callbacks<V, T, E, C, F, Fut>(
 )
 ```
 
-Identical to `mutate` but accepts a `MutationCallbacks` struct that fires on the final outcome. Callbacks run on the terminal outcome: first success, exhausted retries, or a mutation ended early by `cancel()` or `reset()`. They do not fire on intermediate retry attempts. Dropping the entity aborts the mutation, so do not rely on a callback then.
+Identical to `mutate` but accepts a `MutationCallbacks` struct that fires on the final outcome. Callbacks run on the terminal outcome: first success, exhausted retries, or a mutation ended early by `cancel()` or `reset()`. They do not fire on intermediate retry attempts. Dropping the entity aborts the mutation, and so does starting a new one before a cancelled one settles, so do not rely on a callback then.
 
-This is where you invalidate query caches after a successful write:
+Callbacks must be `Send + Sync` and get no `cx`, so they cannot reach GPUI state. Use them for logging or to signal a channel. To invalidate queries, see [Putting it together](#putting-it-together).
 
 ```rust
 use gpui_query::{mutate_with_callbacks, MutationCallbacks};
@@ -105,7 +105,6 @@ mutate_with_callbacks(
     },
     MutationCallbacks::new()
         .on_success(|data| {
-            // invalidate user list queries so they refetch
             println!("created user: {:?}", data);
         })
         .on_error(|err| {
@@ -194,7 +193,7 @@ Every mutation goes through these states in order:
 
 If the entity has a retry policy and retries remain after a failure, the internal loop keeps the mutation in `Loading` via `increment_retry()` and `prepare_retry()` (observers never see a transient `Failure` between attempts) and runs the mutator again. `complete_failure()` runs only when retries are exhausted. `retry()` is a public manual `Failure` to `Loading` helper, not what the loop uses.
 
-The loop calls `reset_retry_count()` right after the terminal `complete_success` and `complete_failure`, undoing `complete_failure`'s increment. A mutation driven through `mutate` or any of its variants always reads `retry_count() == 0` once settled; the counter is non-zero only mid-flight between retry attempts, or when you drive the resource by hand.
+The loop calls `reset_retry_count()` right after the terminal `complete_success` and `complete_failure`, undoing `complete_failure`'s increment. A mutation driven through `mutate` or any of its variants reads `retry_count() == 0` once it settles, unless `cancel()` stopped it between attempts; the counter is non-zero only mid-flight between retry attempts, or when you drive the resource by hand.
 
 ### Accessors
 
@@ -293,7 +292,7 @@ Callbacks fire on the final outcome only. Intermediate retry attempts do not tri
 
 ## `RetryPolicy`
 
-Shared between queries and mutations. See the [Queries](/docs/api/queries/) page for the full reference. The defaults for mutations differ: `use_mutation` creates a resource with `RetryPolicy::no_retries()`, while `MutationOptions::default()` also defaults to no retries.
+Shared between queries and mutations. See [Retry](/docs/guides/retry/) for the full reference. The defaults for mutations differ: `use_mutation` creates a resource with `RetryPolicy::no_retries()`, while `MutationOptions::default()` also defaults to no retries.
 
 To add retries:
 
@@ -312,46 +311,42 @@ let policy = RetryPolicy::new(3)
 
 ## Putting it together
 
-A complete example of a view that creates a user and invalidates the user list on success:
+This view creates a user and marks the user list stale on success. Mutation callbacks get no `cx`, so it observes the mutation entity instead:
 
 ```rust
-use gpui::{Context, Entity, Subscription};
+use gpui::{BorrowAppContext, Context, Entity, Subscription};
 use gpui_query::{
-    use_mutation, mutate_with_callbacks,
-    MutationCallbacks, MutationResource,
+    mutate, use_mutation, MutationResource, MutationStatus, QueryClient, QueryKey, QueryKeyFilter,
 };
 
 struct UserForm {
     create_user: Entity<MutationResource<NewUser, User, MyError>>,
-    _mutation_sub: Subscription,
+    _subs: [Subscription; 2],
 }
 
 impl UserForm {
     fn new(cx: &mut Context<Self>) -> Self {
-        let (create_user, _mutation_sub) = use_mutation((), cx);
-        Self { create_user, _mutation_sub }
+        let (create_user, mutation_sub) = use_mutation((), cx);
+        let refresh_sub = cx.observe(&create_user, |_, create_user, cx| {
+            if create_user.read(cx).status() == MutationStatus::Success {
+                let users = QueryKey::from(["users"]);
+                cx.update_global::<QueryClient, _>(|client, cx| {
+                    client.invalidate_queries(&QueryKeyFilter::Prefix(&users), cx);
+                });
+            }
+        });
+        Self { create_user, _subs: [mutation_sub, refresh_sub] }
     }
 
     fn handle_submit(&mut self, name: String, cx: &mut Context<Self>) {
-        mutate_with_callbacks(
+        mutate(
             &self.create_user,
             NewUser { name },
-            |vars| async move {
-                Ok::<User, MyError>(api::create_user(&vars).await)
-            },
-            MutationCallbacks::new()
-                .on_success(|_user| {
-                    // Trigger a refetch of the user list query.
-                    // This is where you'd call invalidate_queries or
-                    // refetch on the relevant query entity.
-                })
-                .on_error(|err| {
-                    eprintln!("create user failed: {:?}", err);
-                }),
+            |vars| async move { Ok(api::create_user(&vars).await) },
             cx,
         );
     }
 }
 ```
 
-The mutation entity lives on the view struct. During render, read `self.create_user.read(cx).status()` to decide what to show. When the user submits the form, `handle_submit` fires the mutation. On success, the callback invalidates whatever queries need refreshing. The query cache is otherwise untouched.
+Each stale query refetches on its next mount or `fetch_query`. If the list is on screen, call `fetch_query` on its entity in the same observer. During render, read `self.create_user.read(cx).status()` to decide what to show.

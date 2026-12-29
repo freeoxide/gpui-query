@@ -181,7 +181,7 @@ Loads are capped at 64 MiB by default. Override the cap with `FilePersister::jso
 
 ## Opaque metadata (ETags, etc.)
 
-If you fetch over HTTP, you can attach opaque metadata to a fetched value with `Fetched::with_meta`. It lands in `PersistedEntry::meta` and round-trips back through persistence. That lets you issue cheap `304` refetches after relaunch. See [HTTP cache headers](/docs/guides/http-caching/).
+If you fetch over HTTP, you can attach opaque metadata to a fetched value with `Fetched::with_meta`. It lands in `PersistedEntry::meta`, where you can read it from a loaded snapshot. See [Persisting ETags](/docs/guides/http-caching/#persisting-etags).
 
 ## When to persist
 
