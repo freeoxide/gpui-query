@@ -187,6 +187,9 @@ jobs:
     needs: check-and-release
     # why: runs while the newest CHANGELOG version is missing from crates.io.
     if: needs.check-and-release.outputs.should_publish == 'true'
+    concurrency:
+      group: crates-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

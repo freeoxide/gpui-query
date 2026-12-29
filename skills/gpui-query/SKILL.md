@@ -222,17 +222,20 @@ use gpui_query::{use_infinite_query, fetch_next_page_infinite, InfiniteQueryOpti
 
 let (feed, _sub) = use_infinite_query(
     InfiniteQueryOptions::new("feed").max_pages(20),
-    |last: Option<&Vec<Post>>| async move {
+    |last: Option<&Vec<Post>>| {
+        // Read the cursor before `async move`: the future cannot borrow the page.
         let cursor = last.and_then(|p| p.last().map(|x| x.id)).unwrap_or(0);
-        let (posts, more) = fetch_page(cursor).await?;
-        Ok((posts, more))
+        async move {
+            let (posts, more) = fetch_page(cursor).await?;
+            Ok::<_, MyError>((posts, more))
+        }
     },
     cx,
 );
 
 // On scroll-to-bottom:
-fetch_next_page_infinite(&self.feed, |last| async move { /* same shape */ }, cx);
-// Backward: fetch_previous_page_infinite(&entity, |first| async move { ... }, cx);
+fetch_next_page_infinite(&self.feed, |last| { /* same shape */ }, cx);
+// Backward: fetch_previous_page_infinite(&entity, |first| { ... }, cx);
 ```
 
 `InfiniteQueryOptions`: `.max_pages(n)` (default `Some(50)`, bounded to prevent unbounded growth), `.unbounded_pages()` (`None`, never evict; use with caution), plus `.cache_policy()` / `.retry_policy()` / `.gc_time()` builders (`.gc_time()` is reserved; GC runs off `QueryClient::with_gc_time`). Construct via `InfiniteQueryOptions::new(key)` or `InfiniteQueryOptions::from("feed")`.
@@ -394,8 +397,8 @@ if let Some(p) = client.prepare_fetch_query::<UserData, MyError>("user/42", cx) 
     let entity = p.entity.clone();
     cx.spawn(async move |_, cx| {
         match fetch(signal).await {
-            Ok(data) => p.complete_success(data, cx),   // no-op if superseded
-            Err(e)    => p.complete_failure(e, cx),
+            Ok(data) => cx.update(|cx| p.complete_success(data, cx)),   // no-op if superseded
+            Err(e)   => cx.update(|cx| p.complete_failure(e, cx)),
         }
     }).detach();
 }

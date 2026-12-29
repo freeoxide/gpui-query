@@ -64,7 +64,7 @@ client.register_deserializer::<Vec<User>, MyError>(
 ```rust
 use gpui_query::client::{Persister, PersistSnapshot, PersistError};
 
-struct DbPersister { /* your handle */ }
+struct DbPersister;
 
 impl Persister for DbPersister {
     async fn load(&self) -> Result<PersistSnapshot, PersistError> {
@@ -84,21 +84,31 @@ For tests or a disabled mode, `NoopPersister` persists nothing and loads an empt
 `QueryClient::persist_with(persister, opts, cx)` observes cache mutations and, after a short debounce, collects a fresh snapshot and calls `persister.save`. Bursts coalesce into one save per window. It returns a `PersistHandle`. Hold it for as long as you want saves to continue; dropping it stops scheduling new saves (one save already waiting on its timer may still finish).
 
 ```rust
-use gpui_query::client::{QueryClient, PersistOptions, PersistFilter};
+use std::time::Duration;
 
-fn example(client: &QueryClient, cx: &mut gpui::App) {
-    // Defaults: every key, max age 24h, 500ms debounce.
-    let _handle = client.persist_with(DbPersister, PersistOptions::default(), cx);
+use gpui::{App, BorrowAppContext, Global};
+use gpui_query::client::{PersistFilter, PersistHandle, PersistOptions, QueryClient};
 
-    use std::time::Duration;
+struct Persistence {
+    _handle: PersistHandle,
+}
+
+impl Global for Persistence {}
+
+fn start_saving(cx: &mut App) {
     let opts = PersistOptions {
         filter: PersistFilter::Prefix("users".into()),
         max_age: Duration::from_secs(60 * 60),
         debounce: Duration::from_millis(250),
     };
-    let _handle = client.persist_with(DbPersister, opts, cx);
+    let _handle = cx.update_global::<QueryClient, _>(|client, cx| {
+        client.persist_with(DbPersister, opts, cx)
+    });
+    cx.set_global(Persistence { _handle });
 }
 ```
+
+The global keeps the handle for the life of the app. `PersistOptions::default()` saves every key, with a 24 hour max age and a 500 ms debounce.
 
 For a one-shot snapshot without the driver, call `client.collect_persist_snapshot(&filter, max_age, cx)` and persist it yourself.
 
@@ -156,12 +166,12 @@ cargo add gpui-query-persist
 
 ```rust
 use gpui_query_persist::FilePersister;
-use gpui_query::client::{QueryClient, PersistOptions};
+use gpui_query::client::{PersistHandle, PersistOptions, QueryClient};
 
-fn example(client: &QueryClient, cx: &mut gpui::App) {
+fn save_to_disk(client: &QueryClient, cx: &mut gpui::App) -> PersistHandle {
     // JSON (human-readable) or Bincode (compact); in_cache_dir roots at the OS cache dir.
     let persister = FilePersister::json("path/to/cache.json");
-    let _handle = client.persist_with(persister, PersistOptions::default(), cx);
+    client.persist_with(persister, PersistOptions::default(), cx)
 }
 ```
 

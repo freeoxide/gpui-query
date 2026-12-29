@@ -57,7 +57,7 @@ fn build_fetched(data: String, headers: &HeaderMap) -> Fetched<String> {
 
 Return that `Fetched<T>` from a fetcher passed to [`gpui_query::use_query_with_policy`](https://docs.rs/gpui-query/latest/gpui_query/hook/fn.use_query_with_policy.html) (enable gpui-query's `hook` feature): the server policy replaces the caller-supplied policy for that resource immediately after a successful fetch.
 
-For the cache layer, wrap any `HttpBackend`. With the `reqwest` feature:
+For the cache layer, wrap any `HttpBackend`. `ReqwestBackend` needs a Tokio runtime on native targets, and GPUI does not provide one, so in a GPUI app spawn the fetch on a runtime you keep. With the `reqwest` feature:
 
 ```rust,no_run
 use gpui_query_http::{HttpCache, ReqwestBackend};

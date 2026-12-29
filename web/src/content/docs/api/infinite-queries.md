@@ -11,7 +11,6 @@ Infinite queries handle paginated data: feed streams, cursor-based lists, any sc
 
 ```rust
 use gpui_query::{use_infinite_query, InfiniteQueryOptions, QueryKey};
-use gpui::{Entity, Subscription};
 
 let (entity, subscription) = use_infinite_query(
     InfiniteQueryOptions::new(QueryKey::from(["feed"])),
@@ -35,6 +34,9 @@ On creation, the hook starts an initial fetch if the resource is idle. [QueryCli
 ### Minimal example
 
 ```rust
+use gpui::{Context, Entity, Subscription};
+use gpui_query::{use_infinite_query, InfiniteQueryOptions, InfiniteQueryResource, QueryKey};
+
 struct FeedView {
     feed: Entity<InfiniteQueryResource<Vec<Post>, MyError>>,
     _subscription: Subscription,
@@ -273,11 +275,14 @@ This matters under `RequestPolicy::LatestWins`. When a user scrolls fast and tri
 A typical render method reads the entity and branches on status:
 
 ```rust
+use gpui::{div, Context, IntoElement, ParentElement, Render, Window};
+use gpui_query::QueryStatus;
+
 impl Render for FeedView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.feed.read_with(cx, |resource, _| {
             match resource.status() {
-                QueryStatus::LoadingEmpty => "Loading first page...",
+                QueryStatus::LoadingEmpty => div().child("Loading first page..."),
                 QueryStatus::LoadingWithData => {
                     // Show existing pages with a loading indicator at the bottom
                     render_pages(resource.pages())
@@ -288,10 +293,10 @@ impl Render for FeedView {
                         // Previous pages still visible, show error alongside them
                         render_pages_with_error(resource.pages(), resource.error())
                     } else {
-                        "Failed to load"
+                        div().child("Failed to load")
                     }
                 }
-                _ => "Idle",
+                _ => div(),
             }
         })
     }

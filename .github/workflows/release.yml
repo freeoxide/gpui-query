@@ -17,6 +17,9 @@ concurrency:
 jobs:
   publish-main:
     if: github.ref == 'refs/heads/master'
+    concurrency:
+      group: crates-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -84,6 +84,8 @@ impl TodosView {
 A `QueryResource<T, E>` is a normal GPUI entity. Read it with `entity.read(cx)` and branch on `status()`:
 
 ```rust
+use gpui::ParentElement;
+
 impl gpui::Render for TodosView {
     fn render(&mut self, _window: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl gpui::IntoElement {
         let r = self.todos.read(cx);

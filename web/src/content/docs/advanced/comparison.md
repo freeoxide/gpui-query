@@ -76,8 +76,9 @@ That is one resource, one view, no cache, no retry, and it already has a latent 
 
 ```rust
 use gpui_query::hook::use_query;
-use gpui_query::{QueryOptions, QueryKey, QueryError};
+use gpui_query::{QueryKey, QueryError};
 
+#[derive(Clone)]
 struct User;
 
 struct UserView {
@@ -89,7 +90,7 @@ impl UserView {
     fn new(user_id: u64, cx: &mut gpui::Context<Self>) -> Self {
         let (user, subscription) = use_query(
             QueryKey::from(["users", &user_id.to_string()]),
-            |_signal| async move { fetch_user(user_id).await.map_err(QueryError::from) },
+            move |_signal| fetch_user(user_id),
             cx,
         );
         Self { user, _subscription: subscription }

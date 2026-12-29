@@ -275,15 +275,20 @@ use gpui_query_http::cache_policy_from_headers;
 
 let (entity, _sub) = use_query_with_policy(
     QueryOptions::new(QueryKey::from(["notifications"])),
-    |_signal| async move {
-        let resp = client.get(url).send().await?;
-        let policy = cache_policy_from_headers(resp.headers())
-            .unwrap_or(CachePolicy::NoCache);
-        Ok(Fetched::with_policy(resp.json().await?, policy))
+    |_signal| async {
+        let request = async {
+            let resp = reqwest::get("https://api.example.com/notifications").await?;
+            let policy = cache_policy_from_headers(resp.headers())
+                .unwrap_or(CachePolicy::NoCache);
+            Ok::<_, MyError>(Fetched::with_policy(resp.json::<Vec<Notification>>().await?, policy))
+        };
+        TOKIO.spawn(request).await?
     },
     cx,
 );
 ```
+
+`TOKIO` is the [Tokio runtime](/docs/api/queries/#use-query) that `reqwest` needs.
 
 The server policy replaces the resource's stored policy immediately after `complete_success`, so subsequent freshness and SWR checks use the server's TTL. Returning `Fetched::new(data)` (or using the plain `Result<T, E>` hooks) leaves the caller's policy untouched. Server-wins is strictly opt-in.
 

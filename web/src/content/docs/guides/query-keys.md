@@ -68,8 +68,9 @@ assert_eq!(posts.to_path(), "users::42::posts");
 The options-first query hooks (`use_query`, `use_query_with_policy`, `use_query_select`, `use_query_manual_opts`, `use_query_unsignalled_opts`) take `impl Into<QueryOptions>`, so you can pass a bare string for the simple case or a structured key for a scoped resource. `use_infinite_query` is the exception: it takes `InfiniteQueryOptions` by value, so build one with `InfiniteQueryOptions::new(QueryKey::from([...]))` rather than passing a key directly. `&str`, `String`, `QueryKey`, `QueryOptions`, and `(QueryKey, CachePolicy, RequestPolicy)` tuples all convert; array and `Vec` keys convert only into `QueryKey`, so pass them as `QueryKey::from(...)` or build them through `QueryOptions::new(...)`:
 
 ```rust
+use gpui::{Context, Entity, Subscription};
 use gpui_query::hook::use_query;
-use gpui_query::{QueryOptions, QueryKey};
+use gpui_query::{QueryKey, QueryOptions, QueryResource};
 
 #[derive(Clone)]
 struct User;
@@ -77,24 +78,29 @@ struct User;
 #[derive(Clone, Debug)]
 struct MyError;
 
+struct View {
+    users: Entity<QueryResource<Vec<User>, MyError>>,
+    user: Entity<QueryResource<User, MyError>>,
+    posts: Entity<QueryResource<Vec<String>, MyError>>,
+    _subs: [Subscription; 3],
+}
+
 impl View {
-    fn new(cx: &mut gpui::Context<Self>) -> Self {
-        let (users, _) = use_query("users", |_signal| async move {
-            Ok::<_, MyError>(vec![])
-        }, cx);
+    fn new(cx: &mut Context<Self>) -> Self {
+        let (users, users_sub) = use_query("users", |_signal| async move { Ok(vec![]) }, cx);
 
-        let (user, _) = use_query(
+        let (user, user_sub) = use_query(
             QueryKey::from(["users", "42"]),
-            |_signal| async move { Ok::<_, MyError>(User) },
+            |_signal| async move { Ok(User) },
             cx,
         );
 
-        let _ = use_query(
+        let (posts, posts_sub) = use_query(
             QueryOptions::new(["users", "42", "posts"]),
-            |_signal| async move { Ok::<_, MyError>(vec![]) },
+            |_signal| async move { Ok(vec![]) },
             cx,
         );
-        Self { users, user }
+        Self { users, user, posts, _subs: [users_sub, user_sub, posts_sub] }
     }
 }
 ```

@@ -18,6 +18,8 @@ cargo add gpui-query-http --features reqwest
 cargo add reqwest@0.12
 ```
 
+`HttpCache` works on any executor, but `reqwest` needs a [Tokio runtime](/docs/api/queries/#use-query). Inside a hook fetcher, run `cache.fetch` with `TOKIO.spawn`.
+
 ## Server wins
 
 A fetcher normally returns `Result<T, E>` and the resource keeps whatever `CachePolicy` the caller asked for. When the server knows better (it sent `Cache-Control: max-age=30`, after all), return `Result<Fetched<T>, E>` from a `*_with_policy` hook and the server's policy overrides the caller's on success.

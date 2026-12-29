@@ -29,7 +29,8 @@ The fetcher receives a `QuerySignal` for cooperative cancellation. Check `signal
 Returns a tuple of `(Entity<QueryResource<T, E>>, Subscription)`. Store the entity to read state during render. Store the subscription to keep the observation alive. Drop the subscription and the observation stops.
 
 ```rust
-use gpui_query::{use_query, QueryOptions, CachePolicy, RetryPolicy};
+use gpui::{Context, Entity, Subscription};
+use gpui_query::{use_query, QueryResource};
 
 struct UserList {
     users: Entity<QueryResource<Vec<User>, MyError>>,
@@ -39,28 +40,42 @@ struct UserList {
 impl UserList {
     fn new(cx: &mut Context<Self>) -> Self {
         // Simple: just a string key
-        let (users, _sub) = use_query("users", |signal| async move {
-            let resp = reqwest::get("/api/users").await?;
-            let users: Vec<User> = resp.json().await?;
-            Ok(users)
-        }, cx);
+        let (users, _sub) = use_query("users", |_signal| get_json("/users"), cx);
 
         Self { users, _sub }
     }
 }
 ```
 
+`get_json` is your own function. GPUI does not run Tokio, and `reqwest` panics without it, so run the request on a Tokio runtime you keep:
+
+```rust
+use std::sync::LazyLock;
+
+use serde::de::DeserializeOwned;
+use tokio::runtime::Runtime;
+
+static TOKIO: LazyLock<Runtime> = LazyLock::new(|| Runtime::new().expect("tokio runtime"));
+
+async fn get_json<T: DeserializeOwned + Send + 'static>(path: &str) -> Result<T, MyError> {
+    let url = format!("https://api.example.com{path}");
+    let request = async move { reqwest::get(url).await?.json::<T>().await };
+    Ok(TOKIO.spawn(request).await??)
+}
+```
+
+`MyError` converts from `reqwest::Error` and `tokio::task::JoinError`. The samples on this page reuse both names.
+
 With options:
 
 ```rust
+use gpui_query::{CachePolicy, QueryOptions, RetryPolicy};
+
 let (users, _sub) = use_query(
     QueryOptions::new("users")
         .cache_policy(CachePolicy::Ttl { ttl_ms: 300_000 })
         .retry_policy(RetryPolicy::new(5).with_exponential_backoff()),
-    |signal| async move {
-        let resp = reqwest::get("/api/users").await?;
-        Ok::<_, MyError>(resp.json().await?)
-    },
+    |_signal| get_json::<Vec<User>>("/users"),
     cx,
 );
 ```
@@ -96,10 +111,7 @@ let (entity, sub) = use_query_unsignalled(
     QueryKey::from("settings"),
     CachePolicy::Ttl { ttl_ms: 60_000 },
     RequestPolicy::LatestWins,
-    || async {
-        let resp = reqwest::get("/api/settings").await?;
-        Ok::<_, MyError>(resp.json().await?)
-    },
+    || get_json::<Settings>("/settings"),
     cx,
 );
 ```
@@ -140,10 +152,7 @@ impl Dashboard {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        fetch_query_with_signal(&self.stats, |signal| async move {
-            let resp = reqwest::get("/api/stats").await?;
-            Ok::<_, MyError>(resp.json().await?)
-        }, cx);
+        fetch_query_with_signal(&self.stats, |_signal| get_json("/stats"), cx);
     }
 }
 ```
@@ -169,17 +178,22 @@ Use this when a response carries its own caching directive that should override 
 - `Fetched::with_policy(data, policy)`: replace the resource's policy with the server's, effective immediately after the fetch resolves. Subsequent freshness and SWR checks use the server's TTL.
 
 ```rust
-use gpui_query::{use_query_with_policy, QueryOptions, Fetched};
+use gpui_query::{use_query_with_policy, CachePolicy, Fetched, QueryOptions};
+
+async fn fetch_users() -> Result<Fetched<Vec<User>>, MyError> {
+    let request = async {
+        let resp = reqwest::get("https://api.example.com/users").await?;
+        // Read the headers first: `json()` consumes `resp`.
+        let policy = gpui_query_http::cache_policy_from_headers(resp.headers())
+            .unwrap_or(CachePolicy::NoCache);
+        Ok(Fetched::with_policy(resp.json().await?, policy))
+    };
+    TOKIO.spawn(request).await?
+}
 
 let (users, _sub) = use_query_with_policy(
     QueryOptions::new("users"),
-    |signal| async move {
-        let resp = reqwest::get("/api/users").await?;
-        // Parse Cache-Control BEFORE consuming `resp` via `.json()` (which takes `self`).
-        let policy = gpui_query_http::cache_policy_from_headers(resp.headers())?;
-        let users: Vec<User> = resp.json().await?;
-        Ok::<_, MyError>(Fetched::with_policy(users, policy))
-    },
+    |_signal| fetch_users(),
     cx,
 );
 ```
@@ -207,10 +221,7 @@ The call always runs in `QueryFetchMode::Normal`, and so do `fetch_query_with_si
 
 ```rust
 fn handle_refresh(&mut self, cx: &mut Context<MyView>) {
-    fetch_query(&self.users, || async {
-        let resp = reqwest::get("/api/users").await?;
-        Ok::<_, MyError>(resp.json().await?)
-    }, cx);
+    fetch_query(&self.users, || get_json("/users"), cx);
 }
 ```
 
@@ -232,11 +243,8 @@ Because the closure is `FnOnce`, it is consumed on the first call. Retries are n
 
 ```rust
 fn handle_refresh(&mut self, cx: &mut Context<MyView>) {
-    fetch_query_with_signal(&self.users, |signal| async move {
-        let resp = reqwest::get("/api/users").await?;
-        // signal.is_cancelled() can be checked for long operations
-        Ok::<_, MyError>(resp.json().await?)
-    }, cx);
+    // Long fetchers can check signal.is_cancelled() between steps.
+    fetch_query_with_signal(&self.users, |_signal| get_json("/users"), cx);
 }
 ```
 
@@ -258,12 +266,7 @@ Use this for imperative refetches whose response should update the cache policy,
 
 ```rust
 fn handle_refresh(&mut self, cx: &mut Context<MyView>) {
-    fetch_query_with_policy(&self.users, || async {
-        let resp = reqwest::get("/api/users").await?;
-        let policy = gpui_query_http::cache_policy_from_headers(resp.headers())?;
-        let users: Vec<User> = resp.json().await?;
-        Ok::<_, MyError>(Fetched::with_policy(users, policy))
-    }, cx);
+    fetch_query_with_policy(&self.users, fetch_users, cx);
 }
 ```
 

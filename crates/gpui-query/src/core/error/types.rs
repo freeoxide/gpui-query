@@ -80,11 +80,7 @@ impl QueryError {
     }
 
     /// Redacts connection strings, bearer tokens, file paths, emails, and long
-    /// hex runs; truncates to [`SANITIZE_MAX_LEN`](super::sanitize::SANITIZE_MAX_LEN) bytes.
-    #[expect(
-        rustdoc::private_intra_doc_links,
-        reason = "the const stays internal; the link renders under --document-private-items"
-    )]
+    /// hex runs; truncates to 512 bytes.
     pub fn sanitized(&self) -> Self {
         let redacted = sanitize_message(&self.message);
         Self {

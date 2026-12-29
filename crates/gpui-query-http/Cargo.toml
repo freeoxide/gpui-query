@@ -16,8 +16,6 @@ workspace = true
 
 [features]
 default = []
-## Optional `reqwest` backend; off by default so any client can plug into
-## [`crate::backend::HttpBackend`] instead.
 reqwest = ["dep:reqwest"]
 
 [lib]

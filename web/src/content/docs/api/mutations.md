@@ -21,11 +21,11 @@ pub fn use_mutation<V, T, E, C>(
 Creates a new `MutationResource` entity and returns it together with the `Subscription` that keeps its observer alive; store both on your view struct. The entity starts in the `Idle` state: pass `()` for the default retry behavior (no retries) or a `MutationOptions` to change it. `use_mutation` reads only `retry_policy` from the options; mutation garbage collection is governed by the `QueryClient` global's GC time (default 5 minutes, set with `QueryClient::with_gc_time`). Read from the entity during render to show loading spinners, error messages, or success state.
 
 ```rust
-use gpui::{Entity, Subscription};
+use gpui::{Context, Entity, Subscription};
 use gpui_query::{use_mutation, MutationResource};
 
 struct UserForm {
-    create_user: Entity<MutationResource<NewUser, User>>,
+    create_user: Entity<MutationResource<NewUser, User, MyError>>,
     _mutation_sub: Subscription,
 }
 
@@ -55,17 +55,22 @@ Triggers a mutation on the entity. It transitions the resource to `Loading`, spa
 The `mutator` closure receives the variables and must return a `Future<Output = Result<T, E>>`. A call while the entity is already loading is ignored. Otherwise it stores the new variables, clears the error, and resets the retry count; previous success data stays readable until the new attempt settles (replaced on success, cleared on failure or cancel).
 
 ```rust
-use gpui_query::{use_mutation, mutate};
+use gpui_query::mutate;
 
 mutate(&self.create_user, NewUser { name: "Alice" }, |vars| async move {
-    let resp = reqwest::post("/api/users")
-        .json(&vars)
-        .send()
-        .await?;
-    let user: User = resp.json().await?;
-    Ok::<User, MyError>(user)
+    let request = async move {
+        let resp = reqwest::Client::new()
+            .post("https://api.example.com/users")
+            .json(&vars)
+            .send()
+            .await?;
+        Ok(resp.json().await?)
+    };
+    TOKIO.spawn(request).await?
 }, cx);
 ```
+
+`TOKIO` is the [Tokio runtime](/docs/api/queries/#use-query) that `reqwest` needs.
 
 `mutate` holds a `WeakEntity` reference internally, so dropping the entity before the async task finishes is safe. The task exits.
 
@@ -310,14 +315,14 @@ let policy = RetryPolicy::new(3)
 A complete example of a view that creates a user and invalidates the user list on success:
 
 ```rust
-use gpui::{Context, Entity, Subscription, View};
+use gpui::{Context, Entity, Subscription};
 use gpui_query::{
     use_mutation, mutate_with_callbacks,
     MutationCallbacks, MutationResource,
 };
 
 struct UserForm {
-    create_user: Entity<MutationResource<NewUser, User>>,
+    create_user: Entity<MutationResource<NewUser, User, MyError>>,
     _mutation_sub: Subscription,
 }
 

@@ -26,13 +26,19 @@ The crate pulls in [gpui-query](https://crates.io/crates/gpui-query) with the `p
 
 ## Quick start
 
-Hand a `FilePersister` to `QueryClient::persist_with` when your app starts. Keep the returned `PersistHandle` alive for as long as you want saves to continue.
+Hand a `FilePersister` to `QueryClient::persist_with` when your app starts. Saves stop when the returned `PersistHandle` drops, so keep it in a global.
 
 ```rust,no_run
-use gpui::BorrowAppContext;
+use gpui::{BorrowAppContext, Global};
 use gpui_platform::application;
-use gpui_query::client::{PersistOptions, QueryClient};
+use gpui_query::client::{PersistHandle, PersistOptions, QueryClient};
 use gpui_query_persist::FilePersister;
+
+struct Persistence {
+    _handle: PersistHandle,
+}
+
+impl Global for Persistence {}
 
 application().run(|cx| {
     cx.set_global(QueryClient::new());
@@ -42,6 +48,7 @@ application().run(|cx| {
     let _handle = cx.update_global::<QueryClient, _>(|client, cx| {
         client.persist_with(persister, PersistOptions::default(), cx)
     });
+    cx.set_global(Persistence { _handle });
 });
 ```
 

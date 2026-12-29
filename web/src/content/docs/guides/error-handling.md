@@ -39,7 +39,7 @@ QueryError::unknown("something went wrong");
 `QueryError` implements `std::fmt::Display` and `std::error::Error`. The display format is `"{kind}: {message}"`, so it prints cleanly in logs and works with the `?` operator:
 
 ```rust
-fn fetch_users() -> Result<Vec<User>, QueryError> {
+async fn fetch_users() -> Result<Vec<User>, QueryError> {
     let resp = http::get("/users").await
         .map_err(|e| QueryError::transport(e.to_string()))?;
 
@@ -54,8 +54,8 @@ fn fetch_users() -> Result<Vec<User>, QueryError> {
 Because it implements `std::error::Error`, you can also return it through `anyhow`:
 
 ```rust
-fn do_work() -> anyhow::Result<()> {
-    let users = fetch_users()?; // QueryError -> anyhow::Error, no wrapper needed
+async fn do_work() -> anyhow::Result<()> {
+    let users = fetch_users().await?; // QueryError -> anyhow::Error, no wrapper needed
     Ok(())
 }
 ```

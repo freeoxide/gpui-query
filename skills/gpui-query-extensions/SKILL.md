@@ -255,9 +255,9 @@ Loads are capped at 64 MiB by default (`with_max_load_bytes`); a file over the c
 
 ```rust
 use std::time::Duration;
-use gpui::{App, AppContext as _, Global};
+use gpui::{App, BorrowAppContext as _, Global};
 use gpui_query::client::{
-    hydrate_with_snapshot, load_persisted, PersistFilter, PersistOptions, QueryClient,
+    hydrate_with_snapshot, load_persisted, PersistFilter, PersistHandle, PersistOptions, QueryClient,
 };
 use gpui_query::core::{CachePolicy, Fetched, QueryError, QueryKey, RequestPolicy};
 use gpui_query::hook::{use_query_with_policy, QueryOptions};
@@ -269,9 +269,12 @@ struct User { id: u64, name: String }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Users(Vec<User>);
 
-// Global so the bootstrap task can install the client before any view reads it.
-struct ClientGlobal(QueryClient);
-impl Global for ClientGlobal {}
+// Holds the save driver for the app lifetime: dropping the handle stops new saves.
+struct Persistence {
+    _handle: PersistHandle,
+}
+
+impl Global for Persistence {}
 
 fn bootstrap(cx: &mut App) {
     let mut client = QueryClient::new();
@@ -298,19 +301,19 @@ fn bootstrap(cx: &mut App) {
         }
     }
 
-    cx.set_global(ClientGlobal(client));
+    // Set `QueryClient` itself as the global: hooks and the save driver look it up by type.
+    cx.set_global(client);
 
-    // 3. Install the debounced save driver. Hold the handle for the app lifetime.
-    let _handle = cx.update_global::<ClientGlobal, _>(|ClientGlobal(client), cx| {
-        client.persist_with(persister, opts, cx)
-    });
+    // 3. Install the debounced save driver.
+    let _handle = cx.update_global::<QueryClient, _>(|client, cx| client.persist_with(persister, opts, cx));
+    cx.set_global(Persistence { _handle });
 }
 ```
 
 Then a consuming component fetches as usual; a real fetch completion bumps `CacheMutation`, which the driver observes and saves:
 
 ```rust
-fn render_users(cx: &mut gpui::Context<impl 'static>) {
+fn render_users<V: 'static>(cx: &mut gpui::Context<V>) {
     let (_entity, _sub) = use_query_with_policy::<Users, QueryError, _, _, _>(
         QueryOptions::new(["users", "all"])
             .cache_policy(CachePolicy::Ttl { ttl_ms: 60_000 })
@@ -444,7 +447,7 @@ pub enum HttpError {
 }
 ```
 
-**Concurrency:** all state sits behind a single `std::sync::Mutex` (metadata and body for one entry are stored and replaced together, so a concurrent store can never split a pair). A guard is acquired, the needed value is **cloned out, and the guard dropped before any `.await` point**, so the cache never holds a `std` mutex across `.await`. It is `Send + Sync` and requires **no tokio** (works on GPUI's `background_executor`, tokio, or anything else).
+**Concurrency:** all state sits behind a single `std::sync::Mutex` (metadata and body for one entry are stored and replaced together, so a concurrent store can never split a pair). A guard is acquired, the needed value is **cloned out, and the guard dropped before any `.await` point**, so the cache never holds a `std` mutex across `.await`. It is `Send + Sync` and requires **no tokio** (works on GPUI's `background_executor`, tokio, or anything else). `ReqwestBackend` is different: `reqwest` panics outside a Tokio runtime, and GPUI does not provide one, so spawn the fetch on a runtime you keep (see the full HTTP example).
 
 **Caps and `Vary`:** `new` defaults to 1,000 stored variants and an 8 MiB per-body cap; `with_max_entries(None)` / `with_max_body_bytes(None)` removes a cap. A body over the cap is returned to the caller with `CachePolicy::NoCache` and `None` meta but is not stored (the cap bounds retention, not download size). A cacheable response with `Vary` stores one variant per distinct set of selecting header values supplied via `fetch_with_headers`; only the variant whose snapshot matches the request headers is served, and a `304` refreshes that variant only. `Vary: *` and malformed `Vary` values are served but never stored. `fetch` delegates with an empty header map. When a backend reports `forwards_request_headers` as `false` and the request carries headers, the cache fails closed: it declines to store a `Vary` response and evicts the variant on a `304` that updates `Vary`, returning `CachePolicy::NoCache` instead of poisoning a variant.
 
@@ -489,13 +492,17 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Release { tag: String }
 
+// `reqwest` needs Tokio and GPUI does not run one.
+static TOKIO: std::sync::LazyLock<tokio::runtime::Runtime> =
+    std::sync::LazyLock::new(|| tokio::runtime::Runtime::new().expect("tokio runtime"));
+
 // One cache per app, shared across fetchers. Wrap it in an `Arc`: `HttpCache`
 // is NOT `Clone` (it holds a `Mutex`), so clone the `Arc`, not the cache.
 fn http_cache() -> std::sync::Arc<HttpCache<ReqwestBackend>> {
     std::sync::Arc::new(HttpCache::new(ReqwestBackend::from_client(reqwest::Client::new())))
 }
 
-fn fetch_releases(cx: &mut gpui::Context<impl 'static>) {
+fn fetch_releases<V: 'static>(cx: &mut gpui::Context<V>) {
     let cache = http_cache();
     let (entity, _sub) = use_query_with_policy::<Release, QueryError, _, _, _>(
         QueryOptions::new(["releases", "latest"]),
@@ -503,9 +510,11 @@ fn fetch_releases(cx: &mut gpui::Context<impl 'static>) {
             let cache = cache.clone();     // cheap Arc clone, one per fetch invocation
             async move {
                 // 1. HttpCache.fetch handles fresh short-circuit / 304 revalidation.
-                let (body, policy, meta) = cache
-                    .fetch("https://api.example.com/releases/latest")
+                let request = async move { cache.fetch("https://api.example.com/releases/latest").await };
+                let (body, policy, meta) = TOKIO
+                    .spawn(request)
                     .await
+                    .map_err(|e| QueryError::unknown(format!("task: {e}")))?
                     .map_err(|e| QueryError::transport(format!("http: {e}")))?;
 
                 let release: Release = serde_json::from_slice(&body)
