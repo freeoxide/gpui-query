@@ -408,3 +408,115 @@ fn persist_flushes_update_one_store_without_copying_it(cx: &mut TestAppContext) 
     assert_eq!(addresses.len(), 3);
     assert!(addresses.iter().all(|address| *address == addresses[0]));
 }
+
+fn remove_key(cx: &mut TestAppContext, key: &str) {
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, _cx| {
+            client.remove_queries(&QueryKeyFilter::Exact(&QueryKey::from(key)));
+        });
+    });
+}
+
+fn hold_success<T: Clone + Send + Sync + 'static>(
+    cx: &mut TestAppContext,
+    key: &str,
+    value: T,
+) -> Entity<QueryResource<T, QueryError>> {
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            let entity = client.resource::<T, QueryError>(QueryKey::from(key), cx);
+            entity.update(cx, |r, _| {
+                r.apply_success(value, crate::client::current_time_ms())
+            });
+            entity
+        })
+    })
+}
+
+fn saved_paths(persister: &RecordingPersister) -> Vec<String> {
+    let saved = persister.saved_snapshot().expect("a save succeeded");
+    let mut paths: Vec<String> = saved.entries.into_keys().collect();
+    paths.sort();
+    paths
+}
+
+#[gpui::test]
+fn swapped_key_is_pruned_and_survives_a_failed_save(cx: &mut TestAppContext) {
+    let persister = RecordingPersister::default();
+    let (_handle, _kept) = setup_driver(cx, persister.clone(), "kept");
+    let _old = hold_success(cx, "old", "v".to_string());
+    bump_cache_mutation(cx);
+    cx.run_until_parked();
+    assert_eq!(saved_paths(&persister), ["kept", "old"]);
+
+    persister.fail_next(1);
+    remove_key(cx, "old");
+    let _new = hold_success(cx, "new", "v".to_string());
+    bump_cache_mutation(cx);
+    cx.run_until_parked();
+    assert_eq!(persister.attempts(), 2);
+    assert_eq!(saved_paths(&persister), ["kept", "old"]);
+
+    cx.background_executor
+        .advance_clock(Duration::from_millis(1_001));
+    cx.run_until_parked();
+    assert_eq!(persister.attempts(), 3);
+    assert_eq!(saved_paths(&persister), ["kept", "new"]);
+}
+
+#[gpui::test]
+fn removed_key_is_pruned_while_two_types_share_another_key(cx: &mut TestAppContext) {
+    let persister = RecordingPersister::default();
+    let (_handle, _text) = setup_driver(cx, persister.clone(), "shared");
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, _cx| {
+            client.register_serializer::<u64, QueryError>(|n| serde_json::json!(n));
+        });
+    });
+    let _number = hold_success(cx, "shared", 7_u64);
+    let _gone = hold_success(cx, "gone", "v".to_string());
+    bump_cache_mutation(cx);
+    cx.run_until_parked();
+    assert_eq!(saved_paths(&persister), ["gone", "shared"]);
+
+    remove_key(cx, "gone");
+    bump_cache_mutation(cx);
+    cx.run_until_parked();
+    assert_eq!(saved_paths(&persister), ["shared"]);
+}
+
+#[gpui::test]
+fn failed_save_of_two_types_under_one_key_forgets_both(cx: &mut TestAppContext) {
+    let persister = RecordingPersister::default();
+    let (_handle, _kept) = setup_driver(cx, persister.clone(), "kept");
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, _cx| {
+            client.register_serializer::<u64, QueryError>(|n| serde_json::json!(n));
+        });
+    });
+    bump_cache_mutation(cx);
+    cx.run_until_parked();
+
+    for (key, keep_text) in [("first", true), ("second", false)] {
+        let attempts = persister.attempts();
+        persister.fail_next(1);
+        let text = hold_success(cx, key, "v".to_string());
+        let number = hold_success(cx, key, 7_u64);
+        bump_cache_mutation(cx);
+        cx.run_until_parked();
+        assert_eq!(persister.attempts(), attempts + 1);
+
+        let survivor = if keep_text {
+            number.update(cx, |r, _| r.reset());
+            serde_json::json!("v")
+        } else {
+            text.update(cx, |r, _| r.reset());
+            serde_json::json!(7)
+        };
+        cx.background_executor
+            .advance_clock(Duration::from_millis(1_001));
+        cx.run_until_parked();
+        let saved = persister.saved_snapshot().expect("the retry succeeded");
+        assert_eq!(saved.entries.get(key).map(|e| &e.value), Some(&survivor));
+    }
+}

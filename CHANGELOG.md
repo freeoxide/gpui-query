@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `QueryClient` keeps a query after its last handle drops, so reopening a view finds the data. `Success` data and loads that are still running stay for twice the GC time (`Success` longer while a stale-while-revalidate policy can serve it), other states for the GC time. Prefetched, hydrated, and `set_query_data` values stay readable with no view mounted, and a fetch finishes into the cache after its view closes. `NoCache` data is not kept, an infinite list is reused only while fresh, and `with_gc_time(0)` restores the old behavior.
 - GC runs on a timer while the cache holds unused queries, so an idle app frees them too.
 - A query bucket at its 10,000-entry cap evicts a batch in one pass, unused queries first, instead of rescanning on every insert. `MutationBucket` also makes room in one pass.
-- `persist_with` no longer copies the whole store before each save. A failed save rolls back only the entries it changed.
+- `persist_with` no longer copies the whole store before each save. A failed save rolls back only the entries it changed. A flush builds paths only for the entries that changed.
 - `invalidate_queries`, `reset_queries`, `cancel_queries`, and `remove_queries` look a `QueryKeyFilter::Exact` key up directly instead of scanning every entry.
 - `ahash` is compiled only with the `client` feature, so a `core`-only build no longer pulls it in.
 - `gpui-query-legacy` and its publish workflow are out of the repository. 0.1.4 stays on crates.io, and its source is at the `v0.1.4` tag.

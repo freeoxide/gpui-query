@@ -1485,7 +1485,6 @@ fn infinite_first_page_reuses_flushed_payload_until_pages_change(cx: &mut TestAp
 #[gpui::test]
 #[ignore = "probe: quantitative, run with --ignored"]
 fn integration_persist_collect_delta_vs_full_cost(cx: &mut TestAppContext) {
-    use std::collections::HashMap;
     use std::time::Instant;
 
     setup_query_client(cx);
@@ -1508,11 +1507,11 @@ fn integration_persist_collect_delta_vs_full_cost(cx: &mut TestAppContext) {
     let (full, delta, reused, flushed) = cx.update(|cx| {
         let filter = PersistFilter::All;
         let day = DAY;
-        let mut flushed: HashMap<String, (gpui::EntityId, u64)> = HashMap::new();
+        let mut flushed = ahash::AHashMap::new();
         cx.update_global::<QueryClient, _>(|client, cx| {
             let first = client.collect_persist_delta(&filter, day, &flushed, cx);
             for c in &first.fresh {
-                flushed.insert(c.path.clone(), (c.entity_id, c.epoch));
+                flushed.insert(c.key.clone(), c.identity);
             }
             let full_start = Instant::now();
             for _ in 0..100 {

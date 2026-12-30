@@ -543,7 +543,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
 
     /// Filter, max-age, and the caller's last-flushed epochs all run before the
     /// serializer so skipped entries cost nothing. Only `Success` entries are
-    /// collected; epoch matches come back as reused paths, not re-serialized.
+    /// collected; epoch matches come back as reused keys, not re-serialized.
     #[cfg(feature = "persist")]
     pub(crate) fn collect_persistable_into<S>(
         &self,
@@ -580,12 +580,11 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
             let Some(value_ref) = value_of(resource) else {
                 continue;
             };
-            let path = key.to_path();
             // Epochs restart at 0 on a recreated entry, so identity rides
             // alongside the epoch in the flush gate.
             let identity = (entity.entity_id(), resource.resource_data_epoch());
-            if collect.flushed.get(&path) == Some(&identity) {
-                out.reused.push(path);
+            if collect.flushed.get(key) == Some(&identity) {
+                out.reused.push(key.clone());
                 continue;
             }
             // Downcast failure is unreachable by construction; skip rather than persist junk.
@@ -594,9 +593,7 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
             };
             out.fresh.push(PersistCollected {
                 key: key.clone(),
-                path,
-                entity_id: identity.0,
-                epoch: identity.1,
+                identity,
                 entry: PersistedEntry {
                     value,
                     cached_at,
@@ -613,31 +610,32 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
 #[cfg(feature = "persist")]
 pub(crate) struct PersistCollected {
     pub(crate) key: QueryKey,
-    pub(crate) path: String,
-    pub(crate) entity_id: gpui::EntityId,
-    pub(crate) epoch: u64,
+    pub(crate) identity: FlushIdentity,
     pub(crate) entry: PersistedEntry,
 }
 
-/// Per-sweep output: freshly serialized entries plus the paths of live
+/// Owning entity id and data epoch.
+#[cfg(feature = "persist")]
+pub(crate) type FlushIdentity = (gpui::EntityId, u64);
+
+/// Per-sweep output: freshly serialized entries plus the keys of live
 /// entries reused from the persist driver's store.
 #[cfg(feature = "persist")]
 #[derive(Default)]
 pub(crate) struct PersistCollectOut {
     pub(crate) fresh: Vec<PersistCollected>,
-    pub(crate) reused: Vec<String>,
+    pub(crate) reused: Vec<QueryKey>,
 }
 
 /// Per-sweep inputs for [`ResourceBucket::collect_persistable_into`];
-/// `flushed` maps paths to the owning entity id and data epoch at their
-/// last flush.
+/// `flushed` maps keys to their identity at the last flush.
 #[cfg(feature = "persist")]
 pub(crate) struct PersistCollect<'a> {
     serializers: &'a SerializerRegistry,
     filter: &'a PersistFilter,
     now_ms: u64,
     max_age_ms: u64,
-    flushed: &'a std::collections::HashMap<String, (gpui::EntityId, u64)>,
+    flushed: &'a AHashMap<QueryKey, FlushIdentity>,
 }
 
 #[cfg(feature = "persist")]
@@ -647,7 +645,7 @@ impl<'a> PersistCollect<'a> {
         filter: &'a PersistFilter,
         now_ms: u64,
         max_age_ms: u64,
-        flushed: &'a std::collections::HashMap<String, (gpui::EntityId, u64)>,
+        flushed: &'a AHashMap<QueryKey, FlushIdentity>,
     ) -> Self {
         Self {
             serializers,

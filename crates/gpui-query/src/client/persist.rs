@@ -3,13 +3,14 @@
 //! [`hydrate`], and the typed serializer/deserializer registries.
 
 use std::any::TypeId;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Poll, Waker};
 use std::time::Duration;
 
+use ahash::{AHashMap, AHashSet};
 use gpui::{App, Subscription};
 use serde_json::Value as JsonValue;
 use thiserror::Error;
@@ -17,7 +18,7 @@ use thiserror::Error;
 use crate::core::{CachePolicy, QueryKey};
 
 use super::QueryClient;
-use super::bucket::shared::PersistCollectOut;
+use super::bucket::shared::{FlushIdentity, PersistCollectOut, PersistCollected};
 
 /// Bumped when the serialized shape changes incompatibly; loaders reject
 /// mismatches with [`PersistError::VersionMismatch`]. Version 2 made
@@ -248,25 +249,24 @@ impl QueryClient {
         max_age: Duration,
         cx: &App,
     ) -> PersistSnapshot {
-        let flushed = HashMap::new();
-        let mut out = self.collect_persist_delta(filter, max_age, &flushed, cx);
+        let out = self.collect_persist_delta(filter, max_age, &AHashMap::new(), cx);
         let mut snapshot = PersistSnapshot::new();
         snapshot.entries = out
             .fresh
-            .drain(..)
-            .map(|collected| (collected.path, collected.entry))
+            .into_iter()
+            .map(|collected| (collected.key.to_path(), collected.entry))
             .collect();
         snapshot
     }
 
     /// One walk over the buckets: live entries whose data epoch differs from
     /// `flushed` are serialized, already-flushed ones come back as reused
-    /// paths; the caller merges fresh and reused entries over its store.
+    /// keys; the caller merges fresh and reused entries over its store.
     pub(crate) fn collect_persist_delta(
         &self,
         filter: &PersistFilter,
         max_age: Duration,
-        flushed: &HashMap<String, (gpui::EntityId, u64)>,
+        flushed: &AHashMap<QueryKey, FlushIdentity>,
         cx: &App,
     ) -> PersistCollectOut {
         let Some(ref registry) = self.serializers else {
@@ -279,6 +279,7 @@ impl QueryClient {
         );
 
         let mut out = PersistCollectOut::default();
+        out.reused.reserve(flushed.len());
         for bucket in self.buckets.values() {
             bucket.collect_persistable_into(cx, &collect, &mut out);
         }
@@ -422,7 +423,7 @@ impl<P: Persister> FlushDriver<P> {
     fn claim_save_or_queue(
         &self,
         ownership: &mut Option<FlushOwnership>,
-    ) -> Option<Arc<HashMap<String, FlushIdentity>>> {
+    ) -> Option<Arc<AHashMap<QueryKey, FlushIdentity>>> {
         let mut state = lock_flush_state(&self.flush_state);
         if ownership.is_none() && state.save_in_flight {
             state.save_queued = true;
@@ -445,7 +446,7 @@ impl<P: Persister> FlushDriver<P> {
 
     fn stage(&self, delta: PersistCollectOut) -> Staged {
         let mut state = lock_flush_state(&self.flush_state);
-        let pruned = state.pruned_paths(&delta);
+        let pruned = state.pruned_keys(&delta);
         if delta.fresh.is_empty() && pruned.is_empty() {
             state.consecutive_failures = 0;
             return if state.take_queued_flush_or_release() {
@@ -524,11 +525,11 @@ impl<P: Persister> FlushDriver<P> {
     }
 }
 
-/// Per-driver flush state: owning entity id + data epoch per path, plus the
+/// Per-driver flush state: owning entity id + data epoch per key, plus the
 /// full store as of the last save. The mutex guards the save handoff and the
 /// in-flight/queued pair that orders saves; collection runs without it held.
 struct PersistFlushState {
-    flushed: Arc<HashMap<String, FlushIdentity>>,
+    flushed: Arc<AHashMap<QueryKey, FlushIdentity>>,
     store: Arc<PersistSnapshot>,
     save_in_flight: bool,
     save_queued: bool,
@@ -538,19 +539,19 @@ struct PersistFlushState {
     next_owner_token: u64,
 }
 
-type FlushIdentity = (gpui::EntityId, u64);
+/// What each key held before a flush touched it.
+type FlushUndo = Vec<ReplacedEntry>;
 
-/// What each path held before a flush touched it.
-#[derive(Default)]
-struct FlushUndo {
-    entries: Vec<(String, Option<PersistedEntry>)>,
-    flushed: Vec<(String, Option<FlushIdentity>)>,
+struct ReplacedEntry {
+    key: QueryKey,
+    entry: Option<PersistedEntry>,
+    identity: Option<FlushIdentity>,
 }
 
 impl PersistFlushState {
     fn new() -> Self {
         Self {
-            flushed: Arc::new(HashMap::new()),
+            flushed: Arc::new(AHashMap::new()),
             store: Arc::new(PersistSnapshot::new()),
             save_in_flight: false,
             save_queued: false,
@@ -582,59 +583,68 @@ impl PersistFlushState {
         }
     }
 
-    fn pruned_paths(&self, delta: &PersistCollectOut) -> Vec<String> {
-        let live: HashSet<String> = delta
+    fn pruned_keys(&self, delta: &PersistCollectOut) -> Vec<QueryKey> {
+        // An entity lives under one key, so matching ids never count a key twice.
+        let still_owned = delta.fresh.iter().filter(|collected| {
+            self.flushed
+                .get(&collected.key)
+                .is_some_and(|(entity_id, _)| *entity_id == collected.identity.0)
+        });
+        if delta.reused.len() + still_owned.count() == self.flushed.len() {
+            return Vec::new();
+        }
+        let live: AHashSet<&QueryKey> = delta
             .fresh
             .iter()
-            .map(|c| c.path.clone())
-            .chain(delta.reused.iter().cloned())
+            .map(|collected| &collected.key)
+            .chain(&delta.reused)
             .collect();
-        self.store
-            .entries
+        self.flushed
             .keys()
-            .filter(|path| !live.contains(*path))
+            .filter(|key| !live.contains(key))
             .cloned()
             .collect()
     }
 
-    fn apply(
-        &mut self,
-        pruned: Vec<String>,
-        fresh: Vec<crate::client::bucket::shared::PersistCollected>,
-    ) -> FlushUndo {
+    fn apply(&mut self, pruned: Vec<QueryKey>, fresh: Vec<PersistCollected>) -> FlushUndo {
         let store = &mut Arc::make_mut(&mut self.store).entries;
         let flushed = Arc::make_mut(&mut self.flushed);
-        let mut undo = FlushUndo::default();
-        for path in pruned {
-            let entry = store.remove(&path);
-            let identity = flushed.remove(&path);
-            undo.entries.push((path.clone(), entry));
-            undo.flushed.push((path, identity));
+        let mut undo = FlushUndo::with_capacity(pruned.len() + fresh.len());
+        for key in pruned {
+            undo.push(ReplacedEntry {
+                entry: store.remove(&key.to_path()),
+                identity: flushed.remove(&key),
+                key,
+            });
         }
-        for collected in fresh {
-            let path = collected.path;
-            let entry = store.insert(path.clone(), collected.entry);
-            let identity = flushed.insert(path.clone(), (collected.entity_id, collected.epoch));
-            undo.entries.push((path.clone(), entry));
-            undo.flushed.push((path, identity));
+        for PersistCollected {
+            key,
+            identity,
+            entry,
+        } in fresh
+        {
+            undo.push(ReplacedEntry {
+                entry: store.insert(key.to_path(), entry),
+                identity: flushed.insert(key.clone(), identity),
+                key,
+            });
         }
         undo
     }
 
-    /// Newest change first: one flush can write the same path twice.
+    /// Newest change first: one flush can write the same key twice.
     fn roll_back(&mut self, undo: FlushUndo) {
         let store = &mut Arc::make_mut(&mut self.store).entries;
-        for (path, entry) in undo.entries.into_iter().rev() {
-            match entry {
+        let flushed = Arc::make_mut(&mut self.flushed);
+        for replaced in undo.into_iter().rev() {
+            let path = replaced.key.to_path();
+            match replaced.entry {
                 Some(entry) => store.insert(path, entry),
                 None => store.remove(&path),
             };
-        }
-        let flushed = Arc::make_mut(&mut self.flushed);
-        for (path, identity) in undo.flushed.into_iter().rev() {
-            match identity {
-                Some(identity) => flushed.insert(path, identity),
-                None => flushed.remove(&path),
+            match replaced.identity {
+                Some(identity) => flushed.insert(replaced.key, identity),
+                None => flushed.remove(&replaced.key),
             };
         }
     }
