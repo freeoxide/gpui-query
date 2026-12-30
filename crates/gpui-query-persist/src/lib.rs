@@ -223,8 +223,8 @@ pub use gpui_query::client::NoopPersister;
 // bincode cannot drive `serde_json::Value`'s `deserialize_any`; `value` and
 // `meta` are carried as JSON strings. Lossless.
 #[derive(serde::Serialize, serde::Deserialize)]
-struct BincodeSnapshot {
-    entries: HashMap<String, BincodeEntry>,
+struct BincodeSnapshot<K: Eq + std::hash::Hash = String> {
+    entries: HashMap<K, BincodeEntry>,
     version: u32,
 }
 
@@ -237,11 +237,11 @@ struct BincodeEntry {
 }
 
 impl BincodeSnapshot {
-    fn from_snapshot(s: &PersistSnapshot) -> Result<Self, PersistError> {
+    fn from_snapshot(s: &PersistSnapshot) -> Result<BincodeSnapshot<&str>, PersistError> {
         let mut entries = HashMap::with_capacity(s.entries.len());
         for (k, e) in &s.entries {
             entries.insert(
-                k.clone(),
+                k.as_str(),
                 BincodeEntry {
                     value_json: serde_json::to_string(&e.value)?,
                     cached_at: e.cached_at,
@@ -250,7 +250,7 @@ impl BincodeSnapshot {
                 },
             );
         }
-        Ok(Self {
+        Ok(BincodeSnapshot {
             entries,
             version: s.version,
         })
@@ -407,6 +407,43 @@ mod tests {
         };
         let bytes = bincode::serialize(&adapter).expect("serialize adapter frame");
         assert!(bincode_load(&bytes, DEFAULT_MAX_LOAD_BYTES).is_err());
+    }
+
+    #[test]
+    fn bincode_save_bytes_match_owned_adapter_frame() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("cache.bin");
+        let snapshot = PersistSnapshot {
+            entries: HashMap::from([(
+                "users::42".to_string(),
+                PersistedEntry {
+                    value: serde_json::json!({"name": "Alice"}),
+                    cached_at: 1_700_000_000_000,
+                    cache_policy: CachePolicy::Ttl { ttl_ms: 60_000 },
+                    meta: Some(serde_json::json!("etag")),
+                },
+            )]),
+            version: PERSIST_VERSION,
+        };
+        let owned = BincodeSnapshot {
+            entries: HashMap::from([(
+                "users::42".to_string(),
+                BincodeEntry {
+                    value_json: r#"{"name":"Alice"}"#.to_string(),
+                    cached_at: 1_700_000_000_000,
+                    cache_policy: CachePolicy::Ttl { ttl_ms: 60_000 },
+                    meta_json: Some(r#""etag""#.to_string()),
+                },
+            )]),
+            version: PERSIST_VERSION,
+        };
+
+        pollster::block_on(FilePersister::bincode(&path).save(&snapshot)).expect("save");
+
+        assert_eq!(
+            std::fs::read(&path).expect("read saved file"),
+            bincode::serialize(&owned).expect("serialize owned frame")
+        );
     }
 
     #[test]
