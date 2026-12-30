@@ -134,9 +134,9 @@ fn example(client: &mut QueryClient, cx: &mut gpui::App) {
 
 ### Choosing a filter
 
-- **`Exact`** when you know the full key (for example, after a mutation that updates a single record). `invalidate_queries(Exact(&["users", "42"]))` marks only that user stale; it refetches on its next mount or `fetch_query`.
-- **`Prefix`** when a mutation affects a family of resources. For example, after creating a user, `invalidate_queries(Prefix(&["users"]))` marks the users list and every cached user stale; each refetches on its next mount or `fetch_query`, since invalidation itself starts no request.
-- **`All`** for global resets, most commonly on logout. Use `reset_queries(All)`: it clears the data, cancels running requests and updates mounted views. `remove_queries(All)` leaves the data in views that are open. If you [persist the cache](/docs/guides/persistence/#clear-saved-data), clear the saved copy too.
+- **`Exact`** when you know the full key (for example, after a mutation that updates a single record). Invalidating the exact key `["users", "42"]` marks only that user stale; it refetches on its next mount or `fetch_query`.
+- **`Prefix`** when a mutation affects a family of resources. For example, after creating a user, invalidating the prefix `["users"]` marks the users list and every cached user stale; each refetches on its next mount or `fetch_query`, since invalidation itself starts no request.
+- **`All`** for global resets, most commonly on logout. Use `reset_queries`: it clears the data, cancels running requests and updates mounted views. `remove_queries` leaves the data in views that are open. If you [persist the cache](/docs/guides/persistence/#clear-saved-data), clear the saved copy too.
 
 ## Patterns
 
@@ -149,7 +149,7 @@ let list = QueryKey::from(["users"]);
 let detail = QueryKey::from(["users", id.as_str()]);
 ```
 
-After an update mutation, `invalidate_queries(Prefix(&["users"]))` marks the list and any cached detail pages stale in one call; each refetches on its next mount or `fetch_query`.
+After an update mutation, `client.invalidate_queries(&QueryKeyFilter::Prefix(&list), cx)` marks the list and any cached detail pages stale in one call; each refetches on its next mount or `fetch_query`.
 
 ### Dynamic segments
 

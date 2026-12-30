@@ -131,7 +131,7 @@ With `QueryClient` set as a global, every `use_query` call with the same key res
 cx.set_global(gpui_query::QueryClient::new());
 ```
 
-That cache is also what makes bulk operations possible: `invalidate_queries(Prefix(&["users"]))` marks the whole users subtree stale in one call, and `reset_queries(All)` clears the data on logout. With raw `cx.spawn` you have no central registry, so there is nothing to invalidate or clear.
+That cache is also what makes bulk operations possible: `invalidate_queries` with the prefix `["users"]` marks the whole users subtree stale in one call, and `reset_queries` with `QueryKeyFilter::All` clears the data on logout. With raw `cx.spawn` you have no central registry, so there is nothing to invalidate or clear.
 
 ## Imperative control without the boilerplate
 
