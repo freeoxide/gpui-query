@@ -3,8 +3,6 @@
 
 use crate::client::devtools::{MutationDiagnostic, QueryDiagnostic};
 use crate::core::QueryKeyFilter;
-#[cfg(feature = "persist")]
-use crate::core::{MutationStatus, QueryStatus};
 
 /// Erased surface behind both query maps in `QueryClient`; `TypeId` keys
 /// keep the downcast to the concrete bucket sound.
@@ -21,10 +19,9 @@ pub(crate) trait ErasedBucket {
     /// Pushes into the caller's Vec so `QueryClient::diagnostics` pre-sizes
     /// one destination instead of allocating per bucket.
     fn collect_diagnostics_into(&self, now_ms: u64, cx: &gpui::App, out: &mut Vec<QueryDiagnostic>);
-    /// Key/status pairs without the per-entry allocations of full
-    /// diagnostics; used by `dehydrate`.
+    /// Key paths of live `Success` entries, for `dehydrate`.
     #[cfg(feature = "persist")]
-    fn collect_key_status_into(&self, cx: &gpui::App, out: &mut Vec<(String, QueryStatus)>);
+    fn collect_success_paths_into(&self, cx: &gpui::App, out: &mut Vec<String>);
     /// Entries whose `T` has no registered serializer are skipped; filter,
     /// max-age, and the driver's last-flushed epochs are checked before
     /// serializing so skipped entries cost nothing.
@@ -46,13 +43,9 @@ pub(crate) trait ErasedMutationBucket {
     fn gc(&mut self, now_ms: u64, gc_time_ms: u64, cx: &gpui::App);
     fn count(&self) -> usize;
     fn collect_diagnostics_into(&self, cx: &gpui::App, out: &mut Vec<MutationDiagnostic>);
-    /// `key` is `None` for keyless mutations.
+    /// Keyless mutations are skipped.
     #[cfg(feature = "persist")]
-    fn collect_key_status_into(
-        &self,
-        cx: &gpui::App,
-        out: &mut Vec<(Option<String>, MutationStatus)>,
-    );
+    fn collect_success_paths_into(&self, cx: &gpui::App, out: &mut Vec<String>);
 }
 
 /// Legacy metadata-only persistence: entries serialize as JSON strings,

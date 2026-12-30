@@ -9,8 +9,6 @@ use crate::client::devtools::{DehydratedEntry, DehydratedState};
 use crate::client::prepared_fetch::PreparedFetch;
 use crate::client::time::current_time_ms;
 use crate::core::{CachePolicy, QueryKey, RequestPolicy};
-#[cfg(feature = "persist")]
-use crate::core::{MutationStatus, QueryStatus};
 
 use super::QueryClient;
 #[cfg(feature = "persist")]
@@ -87,72 +85,20 @@ impl QueryClient {
     /// [`get_query_data`](Self::get_query_data) and serialize externally.
     #[cfg(feature = "persist")]
     pub fn dehydrate(&self, cx: &App) -> DehydratedState {
-        let cap = self.buckets.values().map(|b| b.count()).sum::<usize>()
-            + self
-                .infinite_buckets
-                .values()
-                .map(|b| b.count())
-                .sum::<usize>()
-            + self
-                .mutation_buckets
-                .values()
-                .map(|b| b.count())
-                .sum::<usize>();
-        let mut entries = Vec::with_capacity(cap);
-
-        fn push_status<S>(
-            entries: &mut Vec<DehydratedEntry>,
-            type_id: std::any::TypeId,
-            pairs: impl IntoIterator<Item = (Option<String>, S)>,
-            success: S,
-            kind: &'static str,
-        ) where
-            S: PartialEq,
-        {
-            for (key, status) in pairs {
-                if status == success
-                    && let Some(key) = key
-                {
-                    entries.push(DehydratedEntry { key, type_id, kind });
-                }
-            }
-        }
-
-        // Scratch buffers drained per bucket: keys move into `entries` without cloning.
-        let mut q_pairs: Vec<(String, QueryStatus)> = Vec::new();
-        let mut m_pairs: Vec<(Option<String>, MutationStatus)> = Vec::new();
-
+        let mut entries = Vec::new();
+        let mut paths = Vec::new();
         for (type_id, bucket) in &self.buckets {
-            bucket.collect_key_status_into(cx, &mut q_pairs);
-            push_status(
-                &mut entries,
-                *type_id,
-                q_pairs.drain(..).map(|(k, s)| (Some(k), s)),
-                QueryStatus::Success,
-                "query",
-            );
+            bucket.collect_success_paths_into(cx, &mut paths);
+            push_dehydrated(&mut entries, &mut paths, *type_id, "query");
         }
         for (type_id, bucket) in &self.infinite_buckets {
-            bucket.collect_key_status_into(cx, &mut q_pairs);
-            push_status(
-                &mut entries,
-                *type_id,
-                q_pairs.drain(..).map(|(k, s)| (Some(k), s)),
-                QueryStatus::Success,
-                "infinite",
-            );
+            bucket.collect_success_paths_into(cx, &mut paths);
+            push_dehydrated(&mut entries, &mut paths, *type_id, "infinite");
         }
         for (type_id, bucket) in &self.mutation_buckets {
-            bucket.collect_key_status_into(cx, &mut m_pairs);
-            push_status(
-                &mut entries,
-                *type_id,
-                m_pairs.drain(..),
-                MutationStatus::Success,
-                "mutation",
-            );
+            bucket.collect_success_paths_into(cx, &mut paths);
+            push_dehydrated(&mut entries, &mut paths, *type_id, "mutation");
         }
-
         DehydratedState { entries }
     }
 
@@ -301,4 +247,18 @@ impl QueryClient {
             _running: running,
         })
     }
+}
+
+#[cfg(feature = "persist")]
+fn push_dehydrated(
+    entries: &mut Vec<DehydratedEntry>,
+    paths: &mut Vec<String>,
+    type_id: std::any::TypeId,
+    kind: &'static str,
+) {
+    entries.extend(
+        paths
+            .drain(..)
+            .map(|key| DehydratedEntry { key, type_id, kind }),
+    );
 }

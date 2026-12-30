@@ -50,8 +50,8 @@ impl<T: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static> ErasedB
     }
 
     #[cfg(feature = "persist")]
-    fn collect_key_status_into(&self, cx: &App, out: &mut Vec<(String, crate::core::QueryStatus)>) {
-        self.inner.collect_key_status_into(cx, out);
+    fn collect_success_paths_into(&self, cx: &App, out: &mut Vec<String>) {
+        self.inner.collect_success_paths_into(cx, out);
     }
 
     #[cfg(feature = "persist")]

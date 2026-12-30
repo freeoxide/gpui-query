@@ -175,16 +175,15 @@ impl<
     }
 
     #[cfg(feature = "persist")]
-    fn collect_key_status_into(&self, cx: &App, out: &mut Vec<(Option<String>, MutationStatus)>) {
+    fn collect_success_paths_into(&self, cx: &App, out: &mut Vec<String>) {
         for entry in self.resources.values() {
             let Some(entity) = entry.entity.upgrade() else {
                 continue;
             };
             let resource = entity.read(cx);
-            out.push((
-                resource.key().map(crate::core::QueryKey::to_path),
-                resource.status(),
-            ));
+            if resource.status() == MutationStatus::Success {
+                out.extend(resource.key().map(crate::core::QueryKey::to_path));
+            }
         }
     }
 }

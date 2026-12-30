@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use gpui::{BorrowAppContext as _, TestAppContext};
+use gpui::{AppContext as _, BorrowAppContext as _, TestAppContext};
 
 use crate::client::{DehydratedEntry, DehydratedState, QueryClient};
 use crate::core::*;
@@ -83,6 +83,61 @@ fn test_dehydrate_includes_infinite_query_success(cx: &mut TestAppContext) {
                 .filter(|e| e.kind == "infinite")
                 .collect();
             assert!(inf_entries.is_empty(), "idle infinite query not dehydrated");
+        });
+    });
+}
+
+#[gpui::test]
+fn dehydrate_lists_successful_infinite_and_keyed_mutation_entries(cx: &mut TestAppContext) {
+    setup_query_client(cx);
+    cx.update(|cx| {
+        cx.update_global::<QueryClient, _>(|client, cx| {
+            let list = client.infinite_resource::<String, QueryError>("list", cx);
+            list.update(cx, |r, _| {
+                let mut seq = RequestSequencer::new();
+                let id = r.begin_fetch_next(&mut seq, 1_000).expect("fetch starts");
+                r.complete_page_success(id, "page0".to_string(), false, true, 1_000);
+            });
+
+            let mutation = |key: Option<&str>| {
+                let resource =
+                    MutationResource::<String, String, QueryError>::new(RetryPolicy::default());
+                match key {
+                    Some(key) => resource.with_key(QueryKey::from(key)),
+                    None => resource,
+                }
+            };
+            let saved = cx.new(|_| mutation(Some("saved")));
+            let failed = cx.new(|_| mutation(Some("failed")));
+            let idle = cx.new(|_| mutation(Some("idle")));
+            let keyless = cx.new(|_| mutation(None));
+            for entity in [&saved, &keyless] {
+                entity.update(cx, |r, _| {
+                    r.begin("v".to_string());
+                    r.complete_success_at("ok".to_string(), 1_000);
+                });
+            }
+            failed.update(cx, |r, _| {
+                r.begin("v".to_string());
+                r.complete_failure_at(QueryError::transport("down"), 1_000);
+            });
+            for entity in [&saved, &failed, &idle, &keyless] {
+                client.register_mutation(entity, cx);
+            }
+
+            let entries: Vec<_> = client
+                .dehydrate(cx)
+                .entries
+                .into_iter()
+                .map(|e| (e.kind, e.key))
+                .collect();
+            assert_eq!(
+                entries,
+                [
+                    ("infinite", "list".to_string()),
+                    ("mutation", "saved".to_string())
+                ]
+            );
         });
     });
 }

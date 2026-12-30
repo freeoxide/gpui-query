@@ -531,13 +531,13 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
     }
 
     #[cfg(feature = "persist")]
-    pub(crate) fn collect_key_status_into(&self, cx: &App, out: &mut Vec<(String, QueryStatus)>) {
+    pub(crate) fn collect_success_paths_into(&self, cx: &App, out: &mut Vec<String>) {
         for (key, entry) in &self.entries {
-            let Some(entity) = entry.entity.upgrade() else {
-                continue;
-            };
-            let resource = entity.read(cx);
-            out.push((key.to_path(), resource.resource_status()));
+            if let Some(entity) = entry.entity.upgrade()
+                && entity.read(cx).resource_status() == QueryStatus::Success
+            {
+                out.push(key.to_path());
+            }
         }
     }
 
