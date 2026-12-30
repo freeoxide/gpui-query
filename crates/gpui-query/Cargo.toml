@@ -69,6 +69,16 @@ harness = false
 name = "request_id"
 harness = false
 
+[[bench]]
+name = "client_cache"
+harness = false
+required-features = ["client"]
+
+[[bench]]
+name = "persist_flush"
+harness = false
+required-features = ["persist"]
+
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]

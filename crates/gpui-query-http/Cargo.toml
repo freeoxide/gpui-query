@@ -34,6 +34,11 @@ thiserror = { workspace = true }
 [dev-dependencies]
 serde_json = { workspace = true }
 tokio = { version = "1", features = ["macros", "rt", "sync"] }
+criterion = { workspace = true }
+
+[[bench]]
+name = "http_cache"
+harness = false
 
 # All-features render: the reqwest-gated module and re-export would otherwise
 # be dead intra-doc links.
