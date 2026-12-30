@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,6 +10,9 @@ const revalidate = "  Cache-Control: public, max-age=0, must-revalidate\n";
 for (const name of readdirSync(pagefind)) {
   if (unusedBundle.test(name)) rmSync(join(pagefind, name));
 }
+
+copyFileSync(join(dist, "favicon.svg"), join(dist, "logo.svg"));
+copyFileSync(join(dist, "icon-512.png"), join(dist, "logo.png"));
 
 const assets = readdirSync(join(dist, "_astro"));
 

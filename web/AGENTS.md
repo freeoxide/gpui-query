@@ -7,7 +7,7 @@ Marketing site, blog, and docs for gpui-query. Astro 7 static output on `@hmziqr
 Run from `web/` with Bun.
 
 - `bun run dev`: dev server on port 3000.
-- `bun run build`: `astro build` into `dist/`, then `scripts/assemble.ts` drops unused Pagefind bundles and adds the preload `Link` headers. The brand() integration runs Pagefind during the build.
+- `bun run build`: `astro build` into `dist/`, then `scripts/assemble.ts` drops unused Pagefind bundles, writes `/logo.svg` and `/logo.png` from the icons and adds the preload `Link` headers. The brand() integration runs Pagefind during the build.
 - `bun run preview`: serve the built site.
 - `bun run deploy`: build, then `cf deploy ./dist`. `deploy:preview` runs `cf previews deploy ./dist`; `deploy:dry` runs `cf deploy ./dist --dry-run`.
 - Gates: `just web-check` from the repo root runs them all in order.
@@ -26,8 +26,8 @@ Run from `web/` with Bun.
 - `src/content/docs/**/*.md`: docs. Frontmatter: `title`, `lede`, `group`, `order`.
 - `src/content/blog/*.md`: blog posts.
 - `src/site.ts`: identity, nav, footer.
-- `icons/`: the "Gq" favicon and app icon set, wired up in `src/site.ts`.
-- `public/logo.svg`, `public/logo.png`: generated from `brand/` by `bun brand/generate.mjs` at the repo root. Do not edit by hand.
+- `icons/`: the "Gq" favicon and app icon set, wired up in `src/site.ts`. `scripts/assemble.ts` also serves it at `/logo.svg` and `/logo.png`.
+- `messages/en.json`: the landing page text.
 
 ## Conventions
 
