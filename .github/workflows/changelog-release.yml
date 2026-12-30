@@ -302,40 +302,11 @@ jobs:
     # why: never deploy a site advertising a version that crates.io does not yet serve.
     if: ${{ !cancelled() && needs.check-and-release.result == 'success' && (needs.publish-main.result == 'success' || (needs.publish-main.result == 'skipped' && needs.check-and-release.outputs.should_release == 'true')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: prod
-    concurrency:
-      group: web-deploy
-      cancel-in-progress: false
-    defaults:
-      run:
-        working-directory: web
-
+    timeout-minutes: 5
+    permissions:
+      actions: write
     steps:
-      # why: check out the tag so the build reads bumped versions and synced snippets.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.check-and-release.outputs.tag }}
-          persist-credentials: false
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: web/package.json
-
-      # why: cf refuses to load cloudflare.config.ts on Bun and needs Node 22.23+.
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24.x"
-
-      - name: Install web dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Build
-        run: bun run build
-
-      - name: Deploy to Cloudflare Workers
-        run: bunx --no-install cf deploy ./dist
+      - name: Start the Website workflow on master
         env:
-          CF_SEND_TELEMETRY: "false"
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run web.yml --repo "$GITHUB_REPOSITORY" --ref master

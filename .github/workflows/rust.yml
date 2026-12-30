@@ -7,12 +7,14 @@ on:
       - "crates/**"
       - "Cargo.toml"
       - "clippy.toml"
+      - "README.md"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "crates/**"
       - "Cargo.toml"
       - "clippy.toml"
+      - "README.md"
       - ".github/workflows/rust.yml"
 
 permissions:
