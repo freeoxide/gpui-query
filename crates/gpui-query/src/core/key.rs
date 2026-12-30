@@ -66,7 +66,7 @@ impl QueryKey {
         let escapes: usize = self
             .0
             .iter()
-            .map(|s| s.chars().filter(|c| matches!(c, '\\' | ':')).count())
+            .map(|s| s.bytes().filter(|b| matches!(b, b'\\' | b':')).count())
             .sum();
         let len = self.0.iter().map(|s| s.len()).sum::<usize>()
             + escapes
@@ -75,6 +75,10 @@ impl QueryKey {
         for (i, segment) in self.0.iter().enumerate() {
             if i > 0 {
                 path.push_str(SEP);
+            }
+            if escapes == 0 {
+                path.push_str(segment);
+                continue;
             }
             for ch in segment.chars() {
                 if matches!(ch, '\\' | ':') {
@@ -90,7 +94,7 @@ impl QueryKey {
     /// segment and never panics.
     #[cfg(any(feature = "persist", test))]
     pub(crate) fn from_path(path: &str) -> Self {
-        let mut segments: Vec<String> = Vec::new();
+        let mut segments: Vec<Arc<str>> = Vec::new();
         let mut current = String::new();
         let mut escaped = false;
         let mut chars = path.chars();
@@ -101,7 +105,8 @@ impl QueryKey {
             } else if ch == '\\' {
                 escaped = true;
             } else if ch == ':' {
-                segments.push(std::mem::take(&mut current));
+                segments.push(Arc::from(current.as_str()));
+                current.clear();
                 match chars.next() {
                     Some(':') => {}
                     Some('\\') => escaped = true,
@@ -112,8 +117,8 @@ impl QueryKey {
                 current.push(ch);
             }
         }
-        segments.push(current);
-        Self::new(segments)
+        segments.push(Arc::from(current.as_str()));
+        Self(segments.into())
     }
 
     /// An empty `prefix` matches every valid key; an empty `self` never matches.
@@ -310,6 +315,25 @@ mod tests {
         ] {
             let key = QueryKey::from(parts);
             assert_eq!(QueryKey::from_path(&key.to_path()), key);
+        }
+    }
+
+    #[test]
+    fn from_path_keeps_exact_segments_for_malformed_input() {
+        let cases: [(&str, &[&str]); 10] = [
+            ("", &[""]),
+            ("::", &["", ""]),
+            ("\\", &[""]),
+            ("a\\", &["a"]),
+            ("a\\b", &["ab"]),
+            ("a:", &["a", ""]),
+            ("a:b", &["a", "b"]),
+            ("a:::b", &["a", "", "b"]),
+            ("a:::", &["a", "", ""]),
+            (":\\:", &["", ":"]),
+        ];
+        for (path, parts) in cases {
+            assert_eq!(QueryKey::from_path(path), QueryKey::new(parts), "{path:?}");
         }
     }
 

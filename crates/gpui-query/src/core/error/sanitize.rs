@@ -58,7 +58,7 @@ fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
 }
 
 fn redact_connections(input: Cow<'_, str>) -> Cow<'_, str> {
-    if !SCHEME_NEEDLES.iter().any(|n| contains_ascii_ci(&input, n)) {
+    if !input.contains("://") || !SCHEME_NEEDLES.iter().any(|n| contains_ascii_ci(&input, n)) {
         return input;
     }
     // ASCII lowercasing preserves byte offsets, so `lower` indexes are valid in `input`.
@@ -67,7 +67,7 @@ fn redact_connections(input: Cow<'_, str>) -> Cow<'_, str> {
 }
 
 fn redact_paths(input: Cow<'_, str>) -> Cow<'_, str> {
-    if !PATH_NEEDLES.iter().any(|n| contains_ascii_ci(&input, n)) {
+    if !input.contains(['/', '\\']) || !PATH_NEEDLES.iter().any(|n| contains_ascii_ci(&input, n)) {
         return input;
     }
     let lower = input.to_ascii_lowercase();
@@ -490,6 +490,19 @@ mod tests {
     fn sanitize_message_redacts_connection_password_without_partial_leak() {
         let out = sanitize_message("rediss://admin:P@ssw0rd!@cache.internal:6379/0 refused");
         assert_eq!(out, "[REDACTED_CONNECTION] refused");
+    }
+
+    #[test]
+    fn every_needle_contains_the_marker_its_early_return_checks_for() {
+        assert!(SCHEME_NEEDLES.iter().all(|n| n.contains("://")));
+        assert!(PATH_NEEDLES.iter().all(|n| n.contains(['/', '\\'])));
+    }
+
+    #[test]
+    fn message_without_needle_markers_passes_through_borrowed() {
+        let msg = "postgres home users etc var: connection refused";
+        let out = redact_paths(redact_connections(Cow::Borrowed(msg)));
+        assert!(matches!(out, Cow::Borrowed(s) if s == msg));
     }
 
     #[test]
