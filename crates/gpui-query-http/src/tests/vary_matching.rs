@@ -7,8 +7,8 @@ use http::{HeaderMap, HeaderName, HeaderValue};
 use super::support::backends::{FetchOnlyBackend, MockBackend, RecordingBackend};
 use super::support::responses::{resp_200, resp_200_vary, resp_200_vary_etag, resp_304};
 use super::support::seeding::{
-    make_variant, req_from_pairs, req_with_lang, seed_variant, snapshot_al, variant_count,
-    variant_for_lang,
+    make_variant, req_from_pairs, req_with_lang, req_with_langs, seed_variant, snapshot_al,
+    variant_count, variant_for_lang,
 };
 use crate::cache::{HttpCache, HttpError};
 
@@ -180,6 +180,58 @@ async fn multi_value_and_non_ascii_selecting_headers_match_exactly() {
         .unwrap();
     assert_eq!(body, Bytes::from_static(b"first"));
     assert_eq!(cache.backend.calls(), 2);
+}
+
+async fn assert_values_select_separate_variants(url: &str, stored: &[&str], requested: &[&str]) {
+    let backend = MockBackend::new(vec![
+        Ok(resp_200_vary("stored", "max-age=600", "Accept-Language")),
+        Ok(resp_200_vary("requested", "max-age=600", "Accept-Language")),
+    ]);
+    let cache = HttpCache::new(backend);
+    for (values, expected) in [
+        (stored, "stored"),
+        (requested, "requested"),
+        (stored, "stored"),
+        (requested, "requested"),
+    ] {
+        let (body, _, _) = cache
+            .fetch_with_headers(url, &req_with_langs(values))
+            .await
+            .unwrap();
+        assert_eq!(body, expected.as_bytes());
+    }
+    assert_eq!(cache.backend.calls(), 2);
+    assert_eq!(variant_count(&cache, url), 2);
+}
+
+#[tokio::test]
+async fn repeated_selecting_header_values_in_another_order_differ() {
+    assert_values_select_separate_variants(
+        "https://example.test/vary-order",
+        &["en", "de"],
+        &["de", "en"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn request_with_a_prefix_of_the_stored_selecting_values_differs() {
+    assert_values_select_separate_variants(
+        "https://example.test/vary-prefix",
+        &["en", "de"],
+        &["en"],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn request_with_a_superset_of_the_stored_selecting_values_differs() {
+    assert_values_select_separate_variants(
+        "https://example.test/vary-superset",
+        &["en"],
+        &["en", "de"],
+    )
+    .await;
 }
 
 #[tokio::test]

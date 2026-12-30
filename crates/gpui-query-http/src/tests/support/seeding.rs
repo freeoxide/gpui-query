@@ -101,6 +101,17 @@ pub(crate) fn req_with_lang(value: &str) -> HeaderMap {
     req_from_pairs(&[("accept-language", value)])
 }
 
+pub(crate) fn req_with_langs(values: &[&str]) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    for value in values {
+        headers.append(
+            http::header::ACCEPT_LANGUAGE,
+            value.parse::<HeaderValue>().unwrap(),
+        );
+    }
+    headers
+}
+
 pub(crate) fn req_from_pairs(pairs: &[(&str, &str)]) -> HeaderMap {
     let mut headers = HeaderMap::new();
     for (name, value) in pairs {

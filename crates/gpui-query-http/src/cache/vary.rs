@@ -63,5 +63,5 @@ pub(super) fn variant_matches(variant: &Variant, request_headers: &HeaderMap) ->
         .vary_fields
         .iter()
         .zip(&variant.snapshot)
-        .all(|(name, stored)| request_values(request_headers, name) == *stored)
+        .all(|(name, stored)| request_headers.get_all(name).iter().eq(stored))
 }
