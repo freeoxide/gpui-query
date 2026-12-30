@@ -10,7 +10,6 @@ export const pageMeta = {
   },
   blog: {
     title: "Blog",
-    lede: "Release notes and explanations of how gpui-query caches, retries and cancels.",
     description:
       "Posts about gpui-query: cache policies, cooperative cancellation in Rust, and what changes with each GPUI release.",
   },

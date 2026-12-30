@@ -232,7 +232,7 @@ Sweeps run on a timer while the cache holds unused queries, and during normal us
 cx.update_global::<QueryClient, _>(|client, cx| client.gc(cx));
 ```
 
-Each `(T, E)` type holds at most 10,000 queries. Past that, the oldest unused ones are evicted first.
+Each `(T, E)` type has a soft cap of 10,000 queries. Past that, the oldest unused ones are evicted first. A running fetch is never evicted.
 
 ## Server wins with `Fetched<T>`
 

@@ -6,7 +6,7 @@ import { headTitle, pageMeta } from "#src/lib/page-meta";
 import { blogEntries, postItem } from "#src/lib/site-index";
 import site from "#src/site";
 
-const { title, lede, description } = pageMeta.blog;
+const { title, description } = pageMeta.blog;
 const entries = await blogEntries();
 const posts = await Promise.all(entries.map(postItem));
 const topics = [...new Set(entries.map(({ data }) => data.category))];
@@ -26,5 +26,5 @@ const structuredData = blog({
 ---
 
 <Site head={{ title: headTitle(title), description, structuredData }} rhythm="flush">
-  <BlogIndex posts={posts} topics={topics} title={title} lede={lede} />
+  <BlogIndex posts={posts} topics={topics} title={title} />
 </Site>

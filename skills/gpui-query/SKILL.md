@@ -385,7 +385,7 @@ client.cancel_queries(&filter, cx)       // cooperative-cancel in-flight (signal
 **GC and diagnostics:**
 - Retention: a query stays cached after its last view closes, so a remount finds the data. `Success` and still-running loads stay for twice the GC time (`Success` longer while a stale-while-revalidate policy can serve it), `Idle`/`Failure`/`Cancelled` for the GC time, `NoCache` not at all. The time counts from the last fetch or mount, or the last sweep that found the query in use, not from the view closing. A query in use is never collected. An infinite list is reused only while fresh.
 - `client.gc(cx)` / `gc_with_time(now_ms, cx)`: sweep now. The client also sweeps on a timer while it holds unused queries, and every 64 operations (at most once a second), so you rarely call it.
-- Each `(T, E)` type holds at most 10,000 queries; past that, the oldest unused ones are evicted first.
+- Each `(T, E)` type has a soft cap of 10,000 queries; past that, the oldest unused ones are evicted first, and a running fetch never is.
 - `client.diagnostics(cx) -> ClientDiagnostic`: per-resource key/status/cache-age for devtools.
 
 **Imperative fetch / prefetch** (no observer attached; for warming the cache outside a component):
