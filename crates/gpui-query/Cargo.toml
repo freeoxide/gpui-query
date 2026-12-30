@@ -17,7 +17,7 @@ workspace = true
 [features]
 default = ["client"]
 core = []
-client = ["core", "dep:gpui"]
+client = ["core", "dep:gpui", "dep:ahash"]
 hook = ["client"]
 persist = ["client", "hook", "dep:serde_json", "dep:thiserror"]
 
@@ -33,10 +33,10 @@ gpui = { workspace = true, optional = true }
 # ahash's runtime-rng pulls getrandom, which hard-errors on wasm32-unknown-unknown;
 # wasm builds use compile-time RNG instead.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ahash = { version = "0.8" }
+ahash = { version = "0.8", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-ahash = { version = "0.8", default-features = false, features = ["std", "compile-time-rng"] }
+ahash = { version = "0.8", default-features = false, features = ["std", "compile-time-rng"], optional = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

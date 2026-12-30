@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GC runs on a timer while the cache holds unused queries, so an idle app frees them too.
 - A query bucket at its 10,000-entry cap evicts a batch in one pass, unused queries first, instead of rescanning on every insert. `MutationBucket` also makes room in one pass.
 - `persist_with` no longer copies the whole store before each save. A failed save rolls back only the entries it changed.
+- `ahash` is compiled only with the `client` feature, so a `core`-only build no longer pulls it in.
 - `gpui-query-legacy` and its publish workflow are out of the repository. 0.1.4 stays on crates.io, and its source is at the `v0.1.4` tag.
 - CI now runs a per-feature clippy matrix (`core`, `client`, `hook`, `all-features`) plus `cargo fmt --all -- --check`.
 - Reserved API doc corrections align Rust docs, README, Starlight pages, and skills with actual behavior; vestigial web `VersionSwitcher` and `LANDING_PREVIEWS_ENABLED` preview plumbing plus stale `.claude/` scripts and `crates/crates-og.zip` are removed.

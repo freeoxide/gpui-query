@@ -29,7 +29,7 @@ If you only want the core state machine without pulling in GPUI:
 gpui-query = { version = "0.3.1", default-features = false, features = ["core"] }
 ```
 
-The `core` layer also builds for `wasm32-unknown-unknown`: the crate swaps ahash to compile-time RNG on wasm targets internally, so no extra configuration is needed. The `client`, `hook`, and `persist` layers depend on `gpui` and are not tested on wasm.
+The `core` layer also builds for `wasm32-unknown-unknown` with no extra configuration. The `client`, `hook`, and `persist` layers depend on `gpui` and are not tested on wasm.
 
 ## Quick start
 
