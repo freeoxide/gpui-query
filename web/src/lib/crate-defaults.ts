@@ -15,8 +15,8 @@ export const ttlMs = read(policySource, /impl Default for CachePolicy[\s\S]*?ttl
 export const swrTtlMs = read(cachingGuide, /StaleWhileRevalidate \{ ttl_ms: ([\d_]+)/);
 export const swrStaleMs = read(cachingGuide, /StaleWhileRevalidate \{ ttl_ms: [\d_]+, stale_ms: ([\d_]+)/);
 export const maxRetries = read(retrySource, /impl Default for RetryPolicy[\s\S]*?Self::new\((\d+)\)/);
-export const unusedMs =
-  read(clientSource, /gc_time_ms: ([\d_]+)/) * read(bucketSource, /SUCCESS_GC_MULTIPLIER: u32 = (\d+)/);
+export const gcTimeMs = read(clientSource, /gc_time_ms: ([\d_]+)/);
+export const unusedMs = gcTimeMs * read(bucketSource, /SUCCESS_GC_MULTIPLIER: u32 = (\d+)/);
 export const maxPages = read(optionsSource, /max_pages: Some\((\d+)\)/);
 
 const retryBaseMs = read(retrySource, /const fn new\([\s\S]*?retry_delay_ms: ([\d_]+)/);
