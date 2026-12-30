@@ -42,7 +42,7 @@ async fn fetch_user(id: u64) -> Result<Fetched<User>, MyError> {
 The resource adopts the server's TTL for as long as that value is fresh. `use_query_with_policy` is the server-wins variant of `use_query`; on refetch, `fetch_query_with_policy` reapplies the same override.
 
 > [!NOTE]
-> If `cache_policy_from_headers` returns an error (a malformed `max-age`), fall back to `CachePolicy::NoCache` rather than surfacing the parse error to the user. A `no-store` response is never an error; it maps cleanly to `NoCache`.
+> If `cache_policy_from_headers` returns an error (such as a malformed `max-age`), fall back to `CachePolicy::NoCache` rather than surfacing the parse error to the user. A `no-store` response is never an error; it maps cleanly to `NoCache`.
 
 ## cache_policy_from_headers rules
 

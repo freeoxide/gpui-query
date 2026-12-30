@@ -368,12 +368,12 @@ Priority order (from [RFC 9111]):
 
 Directive names are matched **case-insensitively**; values may be quoted (`max-age="600"`). Multiple `Cache-Control` headers combine. Other directives (`public`, `private`, …) are ignored unless they map to a rule above.
 
-`ParseError { InvalidMaxAge(String), InvalidStaleWhileRevalidate(String) }`: only a malformed TTL value (e.g. `max-age=abc`) produces an error; wrap with `.unwrap_or(CachePolicy::NoCache)` to degrade gracefully.
+`ParseError { InvalidMaxAge(String), InvalidStaleWhileRevalidate(String) }`: only a malformed `max-age`, `s-maxage` or `stale-while-revalidate` value (e.g. `max-age=abc`) produces an error; wrap with `.unwrap_or(CachePolicy::NoCache)` to degrade gracefully.
 
 [RFC 9111]: https://www.rfc-editor.org/rfc/rfc9111
 
 ```rust
-let policy = cache_policy_from_headers(&resp.headers).unwrap_or(CachePolicy::NoCache);
+let policy = cache_policy_from_headers(resp.headers()).unwrap_or(CachePolicy::NoCache);
 let fetched = Fetched::with_policy(data, policy);
 ```
 

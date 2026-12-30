@@ -120,7 +120,7 @@ The crate is split into four layers, each behind a feature flag:
 - Caching with `NoCache`, `Ttl`, and `StaleWhileRevalidate` policies.
 - Deduplication of concurrent requests that share a key.
 - Retry with configurable exponential backoff.
-- Cooperative cancellation through the `QuerySignal` passed to every fetcher.
+- Cooperative cancellation through the `QuerySignal` that `use_query` passes to its fetcher.
 - Garbage collection of idle resources after a configurable TTL.
 - Cache invalidation by exact key, prefix, or globally.
 - Optimistic updates with rollback support.
