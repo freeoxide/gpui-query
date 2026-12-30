@@ -1,9 +1,10 @@
 ---
 import { cn } from "#brand/brand-utils.ts";
-import { rustNumber, swrStaleMs, swrTtlMs, ttlMs } from "#src/lib/crate-defaults";
+import { home_policies_axis } from "$paraglide/messages/home_policies_axis.js";
+import { rustNumber, seconds, swrStaleMs, swrTtlMs, ttlMs } from "#src/lib/crate-defaults";
 
 const axisMs = 120_000;
-const ticks = [0, 30, 60, 90];
+const ticks = [0, 30_000, 60_000, 90_000];
 const swrEndMs = swrTtlMs + swrStaleMs;
 
 type Tone = "fresh" | "stale" | "expired";
@@ -42,9 +43,9 @@ const policies: { code: string; use: string; parts: { tone: Tone; label: string;
 
 <div class="flex flex-col gap-8">
   <div class="flex flex-col gap-3">
-    <p class="text-sm text-muted-foreground">Time since the data was loaded</p>
+    <p class="text-sm text-muted-foreground">{home_policies_axis()}</p>
     <div class="grid grid-cols-4 text-sm text-muted-foreground tabular-nums">
-      {ticks.map((tick) => <span class="border-s border-foreground/40 ps-2">{tick} s</span>)}
+      {ticks.map((tick) => <span class="border-s border-foreground/40 ps-2">{seconds(tick)}</span>)}
     </div>
   </div>
   {

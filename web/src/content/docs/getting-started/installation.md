@@ -31,8 +31,8 @@ The crate is split into four layers, each behind a feature flag:
 
 | Feature  | Default | Pulls in                                            | What it gives you                                  |
 | -------- | ------- | --------------------------------------------------- | -------------------------------------------------- |
-| `core`   | no      | `serde` + `ahash` (no GPUI)                        | The transport-agnostic state machine (`QueryResource`, `CachePolicy`, …) with no GPUI dependency. Usable in non-GPUI code or tests. |
-| `client` | yes     | `core` + `gpui`                                     | The `QueryClient` registry and its type-partitioned buckets. |
+| `core`   | no      | `serde`, and `ahash` up to 0.3.1 (no GPUI)         | The transport-agnostic state machine (`QueryResource`, `CachePolicy`, …) with no GPUI dependency. Usable in non-GPUI code or tests. |
+| `client` | yes     | `core` + `gpui` + `ahash`                           | The `QueryClient` registry and its type-partitioned buckets. |
 | `hook`   | no      | `client`                                            | The `use_query` / `use_mutation` hooks you call from views. |
 | `persist` | no     | `client` + `hook` + `serde_json` + `thiserror`      | Async persistence: the `Persister` trait, `QueryClient::persist_with`, the free `hydrate` function, and the typed (de)serializer registries. See [Persistence](/docs/guides/persistence/). |
 

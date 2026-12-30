@@ -1,3 +1,20 @@
 {
-  "$schema": "https://inlang.com/schema/inlang-message-format"
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "home_quick_start": "Quick start",
+  "home_language": "Rust",
+  "home_license": "MIT",
+  "home_policies_title": "Choose how long data stays fresh",
+  "home_caching_guide": "Caching guide",
+  "home_policies_axis": "Time since the data was loaded",
+  "home_code_title": "The code in your view",
+  "home_code_label": "Code samples",
+  "home_defaults_title": "What happens if you set nothing",
+  "home_start_title": "Write your first query",
+  "home_start_install": "Installation",
+  "home_start_compare": "Compare with cx.spawn",
+  "home_life_legend": "Moments in the life of one query",
+  "home_window_closed": "{title} closed",
+  "home_window_loading": "Loading…",
+  "legal_read_terms": "Read the terms",
+  "legal_read_privacy": "Read the privacy policy"
 }

@@ -13,6 +13,16 @@ import LifeTimeline from "#src/components/home/LifeTimeline.astro";
 import LifeWindows from "#src/components/home/LifeWindows.astro";
 import Policies from "#src/components/home/Policies.astro";
 import Snippets from "#src/components/home/Snippets.astro";
+import { home_caching_guide } from "$paraglide/messages/home_caching_guide.js";
+import { home_code_title } from "$paraglide/messages/home_code_title.js";
+import { home_defaults_title } from "$paraglide/messages/home_defaults_title.js";
+import { home_language } from "$paraglide/messages/home_language.js";
+import { home_license } from "$paraglide/messages/home_license.js";
+import { home_policies_title } from "$paraglide/messages/home_policies_title.js";
+import { home_quick_start } from "$paraglide/messages/home_quick_start.js";
+import { home_start_compare } from "$paraglide/messages/home_start_compare.js";
+import { home_start_install } from "$paraglide/messages/home_start_install.js";
+import { home_start_title } from "$paraglide/messages/home_start_title.js";
 import Site from "#src/layouts/Site.astro";
 import { pageMeta } from "#src/lib/page-meta";
 import { latestVersion } from "#src/lib/release";
@@ -48,34 +58,34 @@ const { title, heading, description } = pageMeta.home;
       <CopyRow value={installCommand} copy="icon" class="rounded-card-inner border-0" />
     </Glass>
     <div slot="actions" class="flex flex-wrap gap-3">
-      <Button href="/docs/getting-started/quick-start/" variant="foreground" size="lg">Quick start</Button>
+      <Button href="/docs/getting-started/quick-start/" variant="foreground" size="lg">{home_quick_start()}</Button>
       <Button href={repo} target="_blank" rel="noopener" variant="glass-dark" size="lg">GitHub</Button>
     </div>
     <div slot="note" class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-      <HeroNote>Rust</HeroNote>
-      <HeroNote>MIT</HeroNote>
+      <HeroNote>{home_language()}</HeroNote>
+      <HeroNote>{home_license()}</HeroNote>
       <HeroNote><a href="/changelog/" class="underline underline-offset-4">v{latestVersion}</a></HeroNote>
     </div>
     <LifeWindows slot="aside" />
     <LifeTimeline slot="below" />
   </HeroShell>
 
-  <Section data-pagefind-body id="policies" title="Choose how long data stays fresh" more={{ label: "Caching guide", href: "/docs/guides/caching/" }}>
+  <Section data-pagefind-body id="policies" title={home_policies_title()} more={{ label: home_caching_guide(), href: "/docs/guides/caching/" }}>
     <Policies />
   </Section>
 
-  <Section id="code" title="The code in your view">
+  <Section id="code" title={home_code_title()}>
     <Snippets />
   </Section>
 
-  <Section data-pagefind-body id="defaults" title="What happens if you set nothing">
+  <Section data-pagefind-body id="defaults" title={home_defaults_title()}>
     <Defaults />
   </Section>
 
-  <Section id="start" band="orange" title="Write your first query">
+  <Section id="start" band="orange" title={home_start_title()}>
     <div class="flex flex-wrap gap-3">
-      <Button href="/docs/getting-started/installation/" size="lg">Installation</Button>
-      <Button href="/docs/advanced/comparison/" variant="outline" size="lg">Compare with cx.spawn</Button>
+      <Button href="/docs/getting-started/installation/" size="lg">{home_start_install()}</Button>
+      <Button href="/docs/advanced/comparison/" variant="outline" size="lg">{home_start_compare()}</Button>
     </div>
   </Section>
 </Site>

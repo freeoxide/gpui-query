@@ -9,6 +9,7 @@ export const GET: APIRoute = async () => {
     { title: "Install", note: `\`${installCommand}\`` },
     ...llmsSectionsFromIndex(await siteIndex(), {
       locale: site.lang,
+      baseLocale: site.lang,
       links: [{ title: "GitHub", url: github, description: "Source code and issues" }],
     }),
   ];

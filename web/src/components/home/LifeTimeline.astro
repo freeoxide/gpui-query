@@ -1,5 +1,6 @@
 ---
 import { cn } from "#brand/brand-utils.ts";
+import { home_life_legend } from "$paraglide/messages/home_life_legend.js";
 import { rustNumber, swrStaleMs, swrTtlMs } from "#src/lib/crate-defaults";
 import { bars, lanes, momentLine, moments, startAt, visibleAt, type BarTone } from "#src/lib/query-life";
 
@@ -19,7 +20,7 @@ const placed =
 ---
 
 <fieldset class="min-w-0 rounded-card border bg-background p-4 shadow-overlay md:p-6">
-  <legend class="sr-only">Moments in the life of one query</legend>
+  <legend class="sr-only">{home_life_legend()}</legend>
   <div class="grid">
     {
       moments.map(({ id, caption, result }) => (

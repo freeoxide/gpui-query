@@ -1,6 +1,8 @@
 ---
 import WindowChrome from "#brand/components/window-chrome.astro";
 import { cn } from "#brand/brand-utils.ts";
+import { home_window_closed } from "$paraglide/messages/home_window_closed.js";
+import { home_window_loading } from "$paraglide/messages/home_window_loading.js";
 import { addedLater, firstList, visibleFrom, type MomentId } from "#src/lib/query-life";
 
 interface AppWindow {
@@ -21,13 +23,13 @@ const windows: AppWindow[] = [
     windows.map(({ title, opens, place }) => (
       <>
         <div class={cn("invisible absolute h-48 w-3/5 rounded-card border border-dashed border-foreground/50 px-4 py-3 text-sm", place, visibleFrom("dropped"))}>
-          {title} closed
+          {home_window_closed({ title })}
         </div>
         <div class={cn("invisible absolute h-48 w-3/5 overflow-hidden rounded-card border bg-background shadow-overlay", place, visibleFrom(opens, "updated"))}>
           <WindowChrome title={title} />
           <div class="relative">
             {opens === "requested" && (
-              <p class={cn("invisible absolute inset-x-0 top-0 p-4 text-sm text-muted-foreground", visibleFrom("requested"))}>Loading…</p>
+              <p class={cn("invisible absolute inset-x-0 top-0 p-4 text-sm text-muted-foreground", visibleFrom("requested"))}>{home_window_loading()}</p>
             )}
             <ul class={cn("invisible text-sm", visibleFrom(opens === "requested" ? "shown" : opens, "updated"))}>
               {firstList.map((title) => (

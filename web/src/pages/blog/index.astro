@@ -11,7 +11,7 @@ const entries = await blogEntries();
 const posts = await Promise.all(entries.map(postItem));
 const topics = [...new Set(entries.map(({ data }) => data.category))];
 const structuredData = blog({
-  name: "gpui-query Blog",
+  name: site.feeds?.title ?? title,
   url: `${site.url}/blog/`,
   description,
   posts: entries.map(({ id, data }) => ({
@@ -20,7 +20,7 @@ const structuredData = blog({
     url: `${site.url}/blog/${id}/`,
     image: `${site.url}/og/blog/${id}.png`,
     datePublished: data.date,
-    author: { name: data.author ?? "hmziqrs" },
+    author: { name: data.author ?? site.author?.name ?? site.name },
   })),
 });
 ---
