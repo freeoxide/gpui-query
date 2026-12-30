@@ -82,7 +82,7 @@ pub struct PersistedEntry {
     pub value: serde_json::Value,        // opaque; typed round-trip via registries
     pub cached_at: u64,                  // wall-clock ms since UNIX epoch
     pub cache_policy: CachePolicy,
-    pub meta: Option<serde_json::Value>, // reserved for HTTP CacheMeta, etc.
+    pub meta: Option<serde_json::Value>, // from Fetched::meta (e.g. CacheMeta)
 }
 
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
