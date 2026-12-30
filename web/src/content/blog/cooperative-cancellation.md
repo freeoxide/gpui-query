@@ -51,7 +51,7 @@ The contract is short:
 
 ## Where to check the signal
 
-The library checks before each retry, so a superseded query does not start another attempt. It cannot stop an attempt that is already running. Check the signal between the steps of a long one, such as pages, files or chunks:
+Before each retry the library checks that the request is still the current one, so a superseded query does not start another attempt. It cannot stop an attempt that is already running. Check the signal between the steps of a long one, such as pages, files or chunks:
 
 ```rust
 use gpui_query::core::QuerySignal;
