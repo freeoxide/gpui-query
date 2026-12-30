@@ -460,7 +460,7 @@ pub enum HttpError {
 
 ## ReqwestBackend
 
-Behind the `reqwest` cargo feature (`gpui-query-http = { features = ["reqwest"] }`):
+Behind the `reqwest` cargo feature (`gpui-query-http = { version = "0.1", features = ["reqwest"] }`):
 
 ```rust
 pub struct ReqwestBackend(pub reqwest::Client);
