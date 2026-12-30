@@ -4,9 +4,9 @@
 
 - `logo.svg`: the mark in brand lime (`#9AE600`) on a transparent background.
 - `exports/logo.png`: the same mark at 512 px.
-- `web/public/logo.svg` and `web/public/logo.png`: copies for the site and the root README.
+- `web/public/logo.svg` and `web/public/logo.png`: copies served at `/logo.svg` and `/logo.png`.
 
-The favicons and app icons in `web/icons/` are a separate "Gq" set that the script does not touch.
+The favicons and app icons in `web/icons/` are a separate "Gq" set, also used in the root README, that the script does not touch.
 
 ## Brand color
 

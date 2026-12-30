@@ -56,7 +56,7 @@ Main crate, strictly additive (`core` ← `client` ← `hook` ← `persist`):
 ```
 default = ["client"]
 core    = []
-client  = ["core", "dep:gpui"]
+client  = ["core", "dep:gpui", "dep:ahash"]
 hook    = ["client"]
 persist = ["client", "hook", "dep:serde_json", "dep:thiserror"]
 ```
@@ -69,7 +69,7 @@ CHANGELOG-driven. The `CHANGELOG.md` version heading is the source of truth; CI 
 
 1. Add a `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md`.
 2. `just release x.y.z`: verifies the heading, commits `chore: release vX`, pushes master.
-3. The push triggers `Changelog Release`: tag, GitHub Release, `cargo publish`, and web deploy.
+3. The push triggers `Changelog Release`: tag, GitHub Release, `cargo publish`, then the Website workflow on `master`.
 
 Manual escape hatches: `just publish <tag>` (Publish Crate Manual), `just deploy` (Website).
 
@@ -77,7 +77,7 @@ A push that touches only `CHANGELOG.md` or a crate does not deploy the site: the
 
 ## Docs site
 
-`web/` is Astro 7 with `@hmziqrs/brand-*` 0.7.0, bun-managed. It deploys as the `gpui-query` Cloudflare Worker (static assets) through the `cf` CLI, from `web/dist`. Docs are Markdown in `web/src/content/docs/`, served at `/docs/**`; site root is the marketing page.
+`web/` is Astro 7 with `@hmziqrs/brand-*` (version in `web/package.json`), bun-managed. It deploys as the `gpui-query` Cloudflare Worker (static assets) through the `cf` CLI, from `web/dist`. Docs are Markdown in `web/src/content/docs/`, served at `/docs/**`; site root is the marketing page.
 
 - `llms.txt` and `llms-full.txt` are Astro endpoints in `web/src/pages/`, fed by `web/src/lib/site-index.ts`. Do NOT hand-edit anything under `web/dist/**`.
 - Per-page `.md` and `.txt` alternates (one per public page: append the extension to any URL, e.g. `/docs/guides/caching.md`; root → `/index.{md,txt}`, docs index → `/docs.{md,txt}`) come from the `[...slug].md.ts` and `[...slug].txt.ts` endpoints, and each HTML page advertises them via `<link rel="alternate">`. They run ~80-90% smaller than the HTML.

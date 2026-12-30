@@ -1,14 +1,27 @@
-# gpui-query
+<p align="center">
+  <a href="https://gpui-query.freeoxide.com"><img src="./web/icons/icon-192.png" alt="gpui-query" width="72" height="72" /></a>
+</p>
 
-<p align="center"><img src="web/public/logo.png" width="120" alt="gpui-query logo" /></p>
+<h1 align="center">gpui-query</h1>
 
-Async state management for [GPUI](https://github.com/zed-industries/gpui), the framework behind the [Zed editor](https://zed.dev), inspired by [TanStack Query](https://tanstack.com/query).
+<p align="center">
+  <a href="https://github.com/freeoxide/gpui-query/actions/workflows/rust.yml"><img src="https://img.shields.io/github/actions/workflow/status/freeoxide/gpui-query/rust.yml?branch=master&label=ci" alt="CI status" /></a>
+  <a href="https://crates.io/crates/gpui-query"><img src="https://img.shields.io/crates/v/gpui-query?label=crates.io" alt="crates.io version" /></a>
+  <a href="https://docs.rs/gpui-query"><img src="https://img.shields.io/docsrs/gpui-query?label=docs.rs" alt="docs.rs build status" /></a>
+  <a href="https://gpui-query.freeoxide.com"><img src="https://img.shields.io/badge/website-gpui--query.freeoxide.com-f38230" alt="Website: gpui-query.freeoxide.com" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT" /></a>
+</p>
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://gpui-query.freeoxide.com"><b>Website</b></a> ·
+  <a href="https://gpui-query.freeoxide.com/docs/"><b>Docs</b></a> ·
+  <a href="https://docs.rs/gpui-query"><b>API reference</b></a> ·
+  <a href="./CHANGELOG.md"><b>Changelog</b></a>
+</p>
 
-GPUI renders synchronously on the main thread, so async data usually means tracking loading states, errors, caching, duplicate requests, retries, and cancellation by hand. With gpui-query you write a fetcher and read the result from an `Entity` in `render`.
+A Rust library that loads, caches, retries and shares async data between the views of a [GPUI](https://github.com/zed-industries/zed) desktop app, modeled after [TanStack Query](https://tanstack.com/query). You write a fetcher and read the result from an `Entity` in `render`.
 
-## install
+## Install
 
 ```toml
 [dependencies]
@@ -33,7 +46,7 @@ For the state machine without GPUI:
 gpui-query = { version = "0.3.1", default-features = false, features = ["core"] }
 ```
 
-## quick start
+## Quick start
 
 Set up the `QueryClient` when your app starts:
 
@@ -88,7 +101,7 @@ impl UsersView {
 
 Keep the `Subscription` on the view. Dropping it stops re-renders.
 
-## defaults
+## Defaults
 
 - Data is fresh for 60 seconds. `CachePolicy` can change that to another TTL, stale-while-revalidate, or no caching.
 - `use_query` retries 3 times with exponential backoff. Mutations do not retry.
@@ -96,7 +109,7 @@ Keep the `Subscription` on the view. Dropping it stops re-renders.
 - Successful data that no view uses stays cached for about 10 minutes after it was last fetched or opened, so reopening the view does not start from an empty loading state. `QueryClient::with_gc_time` changes the window, and `0` drops a query with its last view.
 - Infinite queries keep at most 50 pages. A reopened one starts again from the first page if its pages are stale.
 
-## docs
+## Documentation
 
 The full documentation is at <https://gpui-query.freeoxide.com/docs/>:
 
@@ -106,12 +119,12 @@ The full documentation is at <https://gpui-query.freeoxide.com/docs/>:
 - [Persistence](https://gpui-query.freeoxide.com/docs/guides/persistence/) and [HTTP cache headers](https://gpui-query.freeoxide.com/docs/guides/http-caching/)
 - [Item-level reference on docs.rs](https://docs.rs/gpui-query)
 
-## companion crates
+## Companion crates
 
 - [`gpui-query-persist`](crates/gpui-query-persist): `FilePersister`, an atomic disk cache in JSON or bincode.
 - [`gpui-query-http`](crates/gpui-query-http): turns `Cache-Control` headers into a `CachePolicy` (RFC 9111), with an `HttpCache` that revalidates by ETag.
 
-## claude code skills
+## Claude Code skills
 
 Two [Claude Code](https://claude.com/claude-code) skills under [`skills/`](./skills) teach an assistant this API: `gpui-query` for hooks and caching, `gpui-query-extensions` for HTTP caching and persistence. From a clone:
 
@@ -122,6 +135,21 @@ cp -R skills/gpui-query skills/gpui-query-extensions ~/.claude/skills/
 
 The [skills guide](https://gpui-query.freeoxide.com/docs/guides/claude-skills/) shows how to install them without cloning.
 
-## license
+## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE).
+
+<details>
+<summary><b>Working on this repo</b></summary>
+
+You need stable Rust with the `wasm32-unknown-unknown` target, [Bun](https://bun.sh) 1.5 for the website and [`just`](https://just.systems).
+
+```sh
+just check        # every Rust gate CI runs
+just web-install
+just web-check    # every website gate CI runs
+```
+
+The crates are in `crates/` and the website is in `web/`. [AGENTS.md](AGENTS.md) has the code rules and the release steps.
+
+</details>
