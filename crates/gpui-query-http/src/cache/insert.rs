@@ -4,7 +4,7 @@ use gpui_query::core::CachePolicy;
 use super::freshness::{
     backdated_stored_at, current_age, fresh_for_from_policy, header_str, stale_for_from_policy,
 };
-use super::store::{SelectedVariant, Variant, remove_selected};
+use super::store::{Variant, remove_selected};
 use super::vary::{VaryParse, parse_vary, snapshot_from};
 use super::{CacheRequest, HttpCache, HttpError, Served, Timing};
 use crate::backend::{BackendResponse, HttpBackend};
@@ -15,7 +15,7 @@ impl<B: HttpBackend> HttpCache<B> {
         &self,
         request: &CacheRequest<'_>,
         resp: BackendResponse,
-        selected: Option<&SelectedVariant>,
+        selected: Option<&Variant>,
         timing: Timing,
     ) -> Result<Served, HttpError> {
         let BackendResponse { headers, body, .. } = resp;

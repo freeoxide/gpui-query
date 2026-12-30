@@ -29,9 +29,9 @@ pub enum PersistFormat {
 }
 
 /// Atomic, durable [`Persister`]: each save writes a sibling `O_EXCL` temp file, fsyncs it,
-/// renames it over the target, then fsyncs the parent directory, so a crash never leaves a
-/// truncated file. Owner-only (`0o600` on Unix). A missing or corrupt file loads as an empty
-/// snapshot, while an oversize file over the load cap returns
+/// renames it over the target and, on Unix, fsyncs the parent directory, so a crash never
+/// leaves a truncated file. Owner-only (`0o600` on Unix). A missing or corrupt file loads as
+/// an empty snapshot, while an oversize file over the load cap returns
 /// [`PersistError::Deserialize`] instead of loading empty; a version mismatch returns
 /// [`PersistError::VersionMismatch`]; Windows `ERROR_ACCESS_DENIED`
 /// (antivirus, concurrent reader) maps to retryable [`PersistError::Permission`].

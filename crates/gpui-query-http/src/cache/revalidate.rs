@@ -1,7 +1,7 @@
 use http::HeaderMap;
 
 use super::freshness::{RefreshOutcome, policy_from_meta, refresh_outcome};
-use super::store::{SelectedVariant, Variant, find_variant_mut, remove_selected, same_variant};
+use super::store::{Variant, find_variant_mut, remove_selected, same_variant};
 use super::vary::{VaryKey, VaryParse, parse_vary, snapshot_from};
 use super::{CacheRequest, HttpCache, HttpError, Served, Timing};
 use crate::CacheMeta;
@@ -13,7 +13,7 @@ impl<B: HttpBackend> HttpCache<B> {
         &self,
         request: &CacheRequest<'_>,
         headers: &HeaderMap,
-        selected: &SelectedVariant,
+        selected: &Variant,
         timing: Timing,
     ) -> Result<Served, HttpError> {
         let vary = parse_vary(headers);
@@ -48,13 +48,13 @@ impl<B: HttpBackend> HttpCache<B> {
         self.store_refreshed(request.url, selected, new_meta, rekey)
     }
 
-    fn evict_and_serve(&self, url: &str, selected: &SelectedVariant) -> Result<Served, HttpError> {
+    fn evict_and_serve(&self, url: &str, selected: &Variant) -> Result<Served, HttpError> {
         let mut inner = self.lock()?;
         remove_selected(&mut inner, url, selected);
         Ok((selected.body.clone(), CachePolicy::NoCache, None))
     }
 
-    fn touch_and_serve(&self, url: &str, selected: &SelectedVariant) -> Result<Served, HttpError> {
+    fn touch_and_serve(&self, url: &str, selected: &Variant) -> Result<Served, HttpError> {
         let mut inner = self.lock()?;
         let seq = inner.next_seq();
         if let Some(variant) = find_variant_mut(&mut inner, url, selected) {
@@ -66,7 +66,7 @@ impl<B: HttpBackend> HttpCache<B> {
     fn store_refreshed(
         &self,
         url: &str,
-        selected: &SelectedVariant,
+        selected: &Variant,
         new_meta: CacheMeta,
         rekey: Option<VaryKey>,
     ) -> Result<Served, HttpError> {

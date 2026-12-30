@@ -18,41 +18,14 @@ pub(crate) struct Variant {
     pub(crate) snapshot: Vec<Vec<HeaderValue>>,
 }
 
-#[derive(Clone)]
-pub(super) struct SelectedVariant {
-    pub(super) meta: CacheMeta,
-    pub(super) body: Bytes,
-    pub(super) stored_seq: u64,
-    pub(super) vary_fields: Vec<HeaderName>,
-    pub(super) snapshot: Vec<Vec<HeaderValue>>,
-}
-
-impl From<&Variant> for SelectedVariant {
-    fn from(variant: &Variant) -> Self {
-        Self {
-            meta: variant.meta.clone(),
-            body: variant.body.clone(),
-            stored_seq: variant.stored_seq,
-            vary_fields: variant.vary_fields.clone(),
-            snapshot: variant.snapshot.clone(),
-        }
-    }
-}
-
 impl Variant {
     pub(super) fn served(&self) -> Served {
-        served(&self.body, &self.meta)
+        (
+            self.body.clone(),
+            policy_from_meta(&self.meta),
+            Some(self.meta.clone()),
+        )
     }
-}
-
-impl SelectedVariant {
-    pub(super) fn served(&self) -> Served {
-        served(&self.body, &self.meta)
-    }
-}
-
-fn served(body: &Bytes, meta: &CacheMeta) -> Served {
-    (body.clone(), policy_from_meta(meta), Some(meta.clone()))
 }
 
 pub(crate) struct Inner {
@@ -160,7 +133,7 @@ fn same_meta(a: &CacheMeta, b: &CacheMeta) -> bool {
         && a.stale_for == b.stale_for
 }
 
-pub(super) fn same_variant(variant: &Variant, selected: &SelectedVariant) -> bool {
+pub(super) fn same_variant(variant: &Variant, selected: &Variant) -> bool {
     same_meta(&variant.meta, &selected.meta)
         && variant.stored_seq == selected.stored_seq
         && variant.vary_fields == selected.vary_fields
@@ -170,7 +143,7 @@ pub(super) fn same_variant(variant: &Variant, selected: &SelectedVariant) -> boo
 pub(super) fn find_variant_mut<'a>(
     inner: &'a mut Inner,
     url: &str,
-    selected: &SelectedVariant,
+    selected: &Variant,
 ) -> Option<&'a mut Variant> {
     inner
         .entries
@@ -179,7 +152,7 @@ pub(super) fn find_variant_mut<'a>(
         .find(|variant| same_variant(variant, selected))
 }
 
-pub(super) fn remove_selected(inner: &mut Inner, url: &str, selected: &SelectedVariant) {
+pub(super) fn remove_selected(inner: &mut Inner, url: &str, selected: &Variant) {
     let emptied = if let Some(variants) = inner.entries.get_mut(url) {
         if let Some(index) = variants.iter().position(|v| same_variant(v, selected)) {
             variants.remove(index);

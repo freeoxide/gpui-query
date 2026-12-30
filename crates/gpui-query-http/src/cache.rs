@@ -20,7 +20,7 @@ use thiserror::Error;
 use crate::backend::{Conditionals, HttpBackend};
 use crate::{CacheMeta, ParseError};
 use freshness::is_fresh;
-use store::{Inner, SelectedVariant, best_variant_index, remove_selected};
+use store::{Inner, Variant, best_variant_index, remove_selected};
 
 /// Errors raised by [`HttpCache`] fetches.
 #[derive(Debug, Error)]
@@ -68,7 +68,7 @@ struct Timing {
 
 enum Lookup {
     Fresh(Served),
-    Revalidate(Option<SelectedVariant>),
+    Revalidate(Option<Variant>),
 }
 
 /// A URL-keyed cache over a [`HttpBackend`]: exact-string keys (no
@@ -213,8 +213,6 @@ impl<B: HttpBackend> HttpCache<B> {
             variants[index].last_used = seq;
             return Ok(Lookup::Fresh(variants[index].served()));
         }
-        Ok(Lookup::Revalidate(Some(SelectedVariant::from(
-            &variants[index],
-        ))))
+        Ok(Lookup::Revalidate(Some(variants[index].clone())))
     }
 }
