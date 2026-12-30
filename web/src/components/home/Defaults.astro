@@ -4,7 +4,7 @@ import { defaults } from "#src/lib/defaults-list";
 
 <dl class="border-b">
   {
-    defaults.map(({ value, what, option }) => (
+    defaults().map(({ value, what, option }) => (
       <div class="grid gap-x-12 gap-y-1 border-t py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:items-baseline lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1.25fr)]">
         <dt class="text-muted-foreground md:order-2">{what}</dt>
         <dd class="text-xl font-medium tabular-nums max-md:order-first md:order-1">{value}</dd>

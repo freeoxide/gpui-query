@@ -1,3 +1,14 @@
+import { home_default_fresh } from "$paraglide/messages/home_default_fresh.js";
+import { home_default_latest } from "$paraglide/messages/home_default_latest.js";
+import { home_default_latest_what } from "$paraglide/messages/home_default_latest_what.js";
+import { home_default_no_retry } from "$paraglide/messages/home_default_no_retry.js";
+import { home_default_no_retry_what } from "$paraglide/messages/home_default_no_retry_what.js";
+import { home_default_pages } from "$paraglide/messages/home_default_pages.js";
+import { home_default_pages_what } from "$paraglide/messages/home_default_pages_what.js";
+import { home_default_retries } from "$paraglide/messages/home_default_retries.js";
+import { home_default_retries_what } from "$paraglide/messages/home_default_retries_what.js";
+import { home_default_unused_what } from "$paraglide/messages/home_default_unused_what.js";
+import { home_default_waits } from "$paraglide/messages/home_default_waits.js";
 import {
   gcTimeMs,
   maxPages,
@@ -9,30 +20,32 @@ import {
   unusedMs,
 } from "#src/lib/crate-defaults";
 
-const waits = Array.from({ length: maxRetries }, (_, attempt) => seconds(retryDelayMs(attempt)));
-const waitList = `${waits.slice(0, -1).join(", ")} and ${waits.at(-1)}`;
+function waitList(): string {
+  const waits = Array.from({ length: maxRetries }, (_, attempt) => seconds(retryDelayMs(attempt)));
+  return home_default_waits({ earlier: waits.slice(0, -1).join(", "), last: waits.slice(-1).join("") });
+}
 
-export const defaults = [
-  { value: seconds(ttlMs), what: "Loaded data stays fresh", option: "QueryOptions::cache_policy" },
+export const defaults = () => [
+  { value: seconds(ttlMs), what: home_default_fresh(), option: "QueryOptions::cache_policy" },
   {
-    value: `${maxRetries} retries`,
-    what: `A failed query is sent again after ${waitList}`,
+    value: home_default_retries({ count: maxRetries }),
+    what: home_default_retries_what({ waits: waitList() }),
     option: "QueryOptions::retry_policy",
   },
-  { value: "No retry", what: "A failed mutation is not repeated", option: "MutationOptions::retry_policy" },
+  { value: home_default_no_retry(), what: home_default_no_retry_what(), option: "MutationOptions::retry_policy" },
   {
-    value: "Latest wins",
-    what: "A fetch_query call during a fetch replaces it",
+    value: home_default_latest(),
+    what: home_default_latest_what(),
     option: "QueryOptions::request_policy",
   },
   {
     value: minutes(gcTimeMs),
-    what: `An unused query is kept (${minutes(unusedMs)} once it has loaded)`,
+    what: home_default_unused_what({ duration: minutes(unusedMs) }),
     option: "QueryClient::with_gc_time",
   },
   {
-    value: `${maxPages} pages`,
-    what: "An infinite query keeps its last pages",
+    value: home_default_pages({ count: maxPages }),
+    what: home_default_pages_what(),
     option: "InfiniteQueryOptions::max_pages",
   },
 ];

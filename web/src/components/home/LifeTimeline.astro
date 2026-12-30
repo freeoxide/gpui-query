@@ -23,7 +23,7 @@ const placed =
   <legend class="sr-only">{home_life_legend()}</legend>
   <div class="grid">
     {
-      moments.map(({ id, caption, result }) => (
+      moments().map(({ id, caption, result }) => (
         <p id={`life-${id}-caption`} class={cn("invisible text-lg text-balance [grid-area:1/1]", visibleAt[id])}>
           {caption}
           {result && <code class="ms-1 text-base text-brand-ink">{result}</code>}
@@ -34,14 +34,14 @@ const placed =
 
   <div class="mt-4 grid grid-cols-[7rem_repeat(3,1.25rem)_minmax(0,1fr)_minmax(0,1fr)] grid-rows-[auto_repeat(7,3rem)] gap-1 text-xs md:grid-cols-[4.5rem_repeat(7,minmax(0,1fr))] md:grid-rows-[3rem_repeat(3,1.5rem)_2.5rem_2.5rem]">
     {
-      lanes.map(({ name, rows }) => (
+      lanes().map(({ name, rows }) => (
         <span style={`--lane: ${rows}; --span: 1`} class={cn("flex items-center text-muted-foreground max-md:justify-center max-md:pb-1", placed)}>
           {name}
         </span>
       ))
     }
     {
-      moments.map(({ id, at, name }) => (
+      moments().map(({ id, at, name }) => (
         <label
           style={`--lane: 1 / -1; --span: ${momentLine(id)}`}
           class={cn(
@@ -67,7 +67,7 @@ const placed =
       ))
     }
     {
-      bars.map(({ lane, from, to, tone, label, short }) => (
+      bars().map(({ lane, from, to, tone, label, short }) => (
         <span
           aria-hidden="true"
           style={`--lane: ${lane}; --span: ${momentLine(from)} / ${momentLine(to) + 1}`}

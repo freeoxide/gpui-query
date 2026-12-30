@@ -1,6 +1,17 @@
 ---
 import { cn } from "#brand/brand-utils.ts";
 import { home_policies_axis } from "$paraglide/messages/home_policies_axis.js";
+import { home_policy_default_use } from "$paraglide/messages/home_policy_default_use.js";
+import { home_policy_every_view } from "$paraglide/messages/home_policy_every_view.js";
+import { home_policy_never_fresh } from "$paraglide/messages/home_policy_never_fresh.js";
+import { home_policy_new_request } from "$paraglide/messages/home_policy_new_request.js";
+import { home_policy_no_cache_use } from "$paraglide/messages/home_policy_no_cache_use.js";
+import { home_policy_no_request } from "$paraglide/messages/home_policy_no_request.js";
+import { home_policy_shown_meanwhile } from "$paraglide/messages/home_policy_shown_meanwhile.js";
+import { home_policy_swr_use } from "$paraglide/messages/home_policy_swr_use.js";
+import { home_state_expired } from "$paraglide/messages/home_state_expired.js";
+import { home_state_fresh } from "$paraglide/messages/home_state_fresh.js";
+import { home_state_stale } from "$paraglide/messages/home_state_stale.js";
 import { rustNumber, seconds, swrStaleMs, swrTtlMs, ttlMs } from "#src/lib/crate-defaults";
 
 const axisMs = 120_000;
@@ -18,24 +29,24 @@ const tones: Record<Tone, string> = {
 const policies: { code: string; use: string; parts: { tone: Tone; label: string; detail: string; ms: number }[] }[] = [
   {
     code: "NoCache",
-    use: "For data that must never be old",
-    parts: [{ tone: "expired", label: "Never fresh", detail: "Every view sends a request", ms: axisMs }],
+    use: home_policy_no_cache_use(),
+    parts: [{ tone: "expired", label: home_policy_never_fresh(), detail: home_policy_every_view(), ms: axisMs }],
   },
   {
     code: `Ttl { ttl_ms: ${rustNumber(ttlMs)} }`,
-    use: "The default",
+    use: home_policy_default_use(),
     parts: [
-      { tone: "fresh", label: "Fresh", detail: "No request", ms: ttlMs },
-      { tone: "expired", label: "Expired", detail: "New request", ms: axisMs - ttlMs },
+      { tone: "fresh", label: home_state_fresh(), detail: home_policy_no_request(), ms: ttlMs },
+      { tone: "expired", label: home_state_expired(), detail: home_policy_new_request(), ms: axisMs - ttlMs },
     ],
   },
   {
     code: `StaleWhileRevalidate { ttl_ms: ${rustNumber(swrTtlMs)}, stale_ms: ${rustNumber(swrStaleMs)} }`,
-    use: "For feeds, dashboards and lists",
+    use: home_policy_swr_use(),
     parts: [
-      { tone: "fresh", label: "Fresh", detail: "No request", ms: swrTtlMs },
-      { tone: "stale", label: "Stale", detail: "Shown while a new request runs", ms: swrStaleMs },
-      { tone: "expired", label: "Expired", detail: "New request", ms: axisMs - swrEndMs },
+      { tone: "fresh", label: home_state_fresh(), detail: home_policy_no_request(), ms: swrTtlMs },
+      { tone: "stale", label: home_state_stale(), detail: home_policy_shown_meanwhile(), ms: swrStaleMs },
+      { tone: "expired", label: home_state_expired(), detail: home_policy_new_request(), ms: axisMs - swrEndMs },
     ],
   },
 ];

@@ -4,11 +4,13 @@ import TabStrip from "#brand/components/tab-strip.astro";
 import { Button } from "#brand/starwind/button/index.ts";
 import { home_code_label } from "$paraglide/messages/home_code_label.js";
 import { snippets } from "#src/lib/snippets";
+
+const samples = snippets();
 ---
 
-<TabStrip driver="panel" variant="segmented" label={home_code_label()} items={snippets} value="load">
+<TabStrip driver="panel" variant="segmented" label={home_code_label()} items={samples} value="load">
   {
-    snippets.map(({ value, code, link }) => (
+    samples.map(({ value, code, link }) => (
       <Fragment slot={`panel-${value}`}>
         <CodeBlock code={code} lang="rust" />
         <Button href={link.href} variant="link" class="mt-4 ps-0">
