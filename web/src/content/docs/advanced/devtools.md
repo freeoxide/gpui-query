@@ -134,9 +134,9 @@ for q in &diag.queries {
 After calling `invalidate_queries` on the [QueryClient](/docs/api/query-client/), run diagnostics again to see which keys the filter matched. Invalidation never changes status and never drops data, so a matched resource still reads `Success`. The signal is `cache_age_ms`: a matched key now reports `None`, because invalidation clears the last-updated timestamp that the age is computed from.
 
 ```rust
-client.invalidate_queries(&filter, cx);
+cx.update_global::<QueryClient, _>(|client, cx| client.invalidate_queries(&filter, cx));
 
-let diag = client.diagnostics(cx);
+let diag = cx.global::<QueryClient>().diagnostics(cx);
 for q in &diag.queries {
     if q.cache_age_ms.is_none() {
         println!("{} was invalidated", q.key);

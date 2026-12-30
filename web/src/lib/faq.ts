@@ -38,7 +38,7 @@ const topics: { topic: string; items: { question: string; answer: string }[] }[]
       {
         question: "What is QuerySignal and when do I check it?",
         answer:
-          "QuerySignal is an Arc<AtomicBool> that enables cooperative cancellation. A fetcher with several steps should check it between them and stop early if cancelled. The library does not read it: it stops retrying once a newer request replaces the query.",
+          "QuerySignal is an Arc<AtomicBool> that enables cooperative cancellation. A fetcher with several steps should check it between them and stop early if cancelled. Retries stop on their own once a newer request replaces the query.",
       },
     ],
   },

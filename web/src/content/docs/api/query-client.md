@@ -130,7 +130,7 @@ fn prepare_prefetch_query<T, E>(
 ) -> Option<PreparedFetch<T, E>>
 ```
 
-Prefetch a query in the background. `T` and `E` require `Clone + Send + Sync + 'static`; the timestamp is captured internally, so there is no `now_ms` parameter. `None` means a fresh cache hit (read the cached value via `get_query_data`) or that the request policy ignored the start. `Some(prepared)` binds the request: run your async fetcher with `prepared.signal` and complete it via `prepared.complete_success(data, cx)` / `prepared.complete_failure(e, cx)`. Useful for warming the cache before a user navigates to a new view: the result stays cached for the [GC window](/docs/guides/caching/#garbage-collection) with no view mounted, unless the policy is `NoCache`. If you drop `prepared` without completing it, the next view to use the key fetches again.
+Prefetch a query in the background. `T` and `E` require `Clone + Send + Sync + 'static`; the timestamp is captured internally, so there is no `now_ms` parameter. `None` means a fresh cache hit (read the cached value via `get_query_data`) or that the request policy ignored the start. `Some(prepared)` binds the request: run your async fetcher with `prepared.signal` and complete it via `prepared.complete_success(data, cx)` / `prepared.complete_failure(e, cx)`. Useful for warming the cache before a user navigates to a new view: the result stays cached for the [GC window](/docs/guides/caching/#garbage-collection) with no view mounted, unless the policy is `NoCache`. If you drop `prepared` without completing it, the next view to use the key fetches again. While another view still holds the query, it stays loading instead: call `fetch_query` on its entity to start a new request.
 
 ## Optimistic updates
 

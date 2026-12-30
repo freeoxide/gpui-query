@@ -108,7 +108,7 @@ fn on_scroll_to_top(&mut self, cx: &mut Context<Self>) {
 }
 ```
 
-This is useful for chat interfaces or timelines that grow in both directions. `has_previous_page` starts `false` in both directions, so setting `FetchDirection::Bidirectional` does not by itself enable backward fetching. Call `set_has_previous_page(true)` before `fetch_previous_page_infinite` will fetch. `Bidirectional` only changes what `reset()` restores the flags to.
+This is useful for chat interfaces or timelines that grow in both directions. `has_previous_page` starts `false` in both directions, so setting `FetchDirection::Bidirectional` does not by itself enable backward fetching. Call `set_has_previous_page(true)` before `fetch_previous_page_infinite` will fetch. `Bidirectional` also starts `has_next_page` at `false`, and `reset()` restores both flags to those starting values.
 
 ## InfiniteQueryResource
 
