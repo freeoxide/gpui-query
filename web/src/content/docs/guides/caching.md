@@ -145,7 +145,7 @@ The [QueryClient](/docs/api/query-client/) has bulk methods that operate across 
 
 ### Invalidation
 
-`invalidate_queries` clears cache freshness on matching resources. Each refetches on its next mount or `fetch_query`. It does not cancel in-flight requests, and a fetch that is already running still lands as fresh. To replace it, call `fetch_query` right after invalidating.
+`invalidate_queries` clears cache freshness on matching resources. Each refetches on its next mount or `fetch_query`. It does not cancel in-flight requests, and a fetch that is already running still lands as fresh. Under `LatestWins`, calling `fetch_query` right after invalidating replaces it.
 
 ```rust
 cx.update_global::<QueryClient, _>(|client, cx| {

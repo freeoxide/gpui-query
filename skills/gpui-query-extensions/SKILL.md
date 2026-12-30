@@ -241,7 +241,7 @@ Loads are capped at 64 MiB by default (`with_max_load_bytes`); a file over the c
 | `version != PERSIST_VERSION` | `Err(PersistError::VersionMismatch { expected, found })`, typed so you can distinguish corrupt from wrong-format |
 | Valid | decoded snapshot |
 
-**Error mapping:** Windows `ERROR_ACCESS_DENIED` during the atomic replace (antivirus / concurrent reader) maps to `PersistError::Permission` (retryable: back off and retry). Every other IO failure is `PersistError::Io` with the original `std::io::Error` (kind + source chain intact).
+**Error mapping:** an atomic replace that the OS denies (on Windows often antivirus or a concurrent reader) maps to `PersistError::Permission` (retryable: back off and retry). Every other IO failure is `PersistError::Io` with the original `std::io::Error` (kind + source chain intact).
 
 `save`/`load` do **synchronous `std::fs` I/O** in their async bodies, intended for GPUI's `background_executor` (a blocking-friendly pool). On a tokio multi-thread runtime, wrap in `spawn_blocking`. **Bincode format** JSON-encodes each entry's `value` to a `String` inside a bincode-safe adapter (bincode can't drive `serde_json::Value`'s `deserialize_any`); the conversion is lossless.
 

@@ -8,7 +8,7 @@ use crate::core::InfiniteQueryResource;
 use super::fetch_runners::{PageDirection, PageFetch, run_fetch_page_with_id};
 use crate::hook::current_time_ms;
 
-/// If a fetch is already in flight, its signal is cancelled and the new request supersedes it.
+/// Under `LatestWins` a running fetch is cancelled and the new request supersedes it.
 ///
 /// # Example
 ///

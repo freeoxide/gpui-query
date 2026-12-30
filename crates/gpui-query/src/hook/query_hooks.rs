@@ -240,8 +240,8 @@ where
     (entity, subscription)
 }
 
-/// No-op when the cache is fresh or a fetch is already loading; otherwise
-/// spawns a retry-aware fetch.
+/// Spawns a retry-aware fetch, or does nothing while the cache is fresh. A
+/// running fetch is replaced under `LatestWins` and kept under `IgnoreWhileLoading`.
 pub fn fetch_query<T, E, C, F, Fut>(
     entity: &Entity<QueryResource<T, E>>,
     fetcher: F,
