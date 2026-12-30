@@ -381,12 +381,20 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
         cx: &mut App,
         mut action: impl FnMut(&Entity<R>, &mut App),
     ) {
-        let entities: Vec<Entity<R>> = self
-            .entries
-            .iter()
-            .filter(|(key, _)| filter.matches(key))
-            .filter_map(|(_, entry)| entry.entity.upgrade())
-            .collect();
+        let entities: Vec<Entity<R>> = match filter {
+            QueryKeyFilter::Exact(key) => self
+                .entries
+                .get(*key)
+                .and_then(|entry| entry.entity.upgrade())
+                .into_iter()
+                .collect(),
+            _ => self
+                .entries
+                .iter()
+                .filter(|(key, _)| filter.matches(key))
+                .filter_map(|(_, entry)| entry.entity.upgrade())
+                .collect(),
+        };
 
         for entity in &entities {
             action(entity, cx);
@@ -436,7 +444,12 @@ impl<R: BucketResource + 'static> ResourceBucket<R> {
     }
 
     pub(crate) fn remove_matching(&mut self, filter: &QueryKeyFilter) {
-        self.entries.retain(|k, _| !filter.matches(k));
+        match filter {
+            QueryKeyFilter::Exact(key) => {
+                self.entries.remove(*key);
+            }
+            _ => self.entries.retain(|k, _| !filter.matches(k)),
+        }
     }
 
     /// Entries in use always survive. Unused ones are released once untouched
